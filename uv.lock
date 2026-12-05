@@ -213,12 +213,12 @@ wheels = [
 [[package]]
 name = "sherpa-onnx"
 version = "2.0.3"
-source = { path = ".work/wheels/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" }
+source = { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" }
 resolution-markers = [
     "sys_platform == 'win32'",
 ]
 wheels = [
-    { filename = "sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl", hash = "sha256:95143d5350781d409783c361b0bb37ed6aef888ea4d9a986c4e05b5b30cf7ec9" },
+    { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl", hash = "sha256:95143d5350781d409783c361b0bb37ed6aef888ea4d9a986c4e05b5b30cf7ec9" },
 ]
 
 [[package]]
@@ -246,7 +246,7 @@ dependencies = [
     { name = "neutralino-python" },
     { name = "numpy" },
     { name = "sherpa-onnx", version = "2.0.3", source = { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl" }, marker = "sys_platform == 'linux'" },
-    { name = "sherpa-onnx", version = "2.0.3", source = { path = ".work/wheels/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "sherpa-onnx", version = "2.0.3", source = { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "sounddevice" },
     { name = "websockets" },
     { name = "zstandard" },
@@ -264,7 +264,7 @@ requires-dist = [
     { name = "neutralino-python", specifier = ">=0.1.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "sherpa-onnx", marker = "sys_platform == 'linux'", url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl" },
-    { name = "sherpa-onnx", marker = "sys_platform == 'win32'", path = ".work/wheels/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" },
+    { name = "sherpa-onnx", marker = "sys_platform == 'win32'", url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" },
     { name = "sounddevice", specifier = ">=0.5.6" },
     { name = "websockets", specifier = ">=15" },
     { name = "zstandard", specifier = ">=0.23" },

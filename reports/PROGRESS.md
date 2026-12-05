@@ -252,3 +252,9 @@ Not verified: the custom shortcut in the real app (user test); `stt install` wit
 scaling (user saw paste work); the brief settings-window flash at start (Linux GTK
 workaround still runs on Windows); a release bundle or managed build for Windows; the
 wheel is not published.
+
+Follow-up (same day, user approved): Windows wheel published as
+https://github.com/bigbatmanorg/stt-models/releases/tag/runtime-sherpa-onnx-2.0.3-win-p1
+(wheel, patches, `build_wheel.ps1`, `SHA256SUMS`) and pinned by URL + SHA-256. `uv sync`
+downloaded it from the release; 169 passed, 8 skipped (real-model test included).
+Branch `windows` pushed. A fresh clone on another Windows machine is not verified.

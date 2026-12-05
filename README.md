@@ -76,13 +76,11 @@ Python 3.14 and glibc 2.39.
 
 ## Windows (preview)
 
-Needs `git` and `uv`. Python 3.14 is fetched by uv. Until the Windows build of the
-speech runtime is published, build it once (Visual Studio 2022 Build Tools with the C++
-workload; about 10 minutes here) and copy it into the checkout:
+Needs `git` and `uv`. Python 3.14 and our Windows build of the speech runtime
+(release `runtime-sherpa-onnx-2.0.3-win-p1` in `bigbatmanorg/stt-models`) are fetched by uv:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\sherpa-onnx\build_wheel.ps1
-New-Item -ItemType Directory -Force .work\wheels; Copy-Item C:\sb\wheels\*.whl .work\wheels\
+git clone -b windows https://github.com/bigbatmanorg/STT; cd STT
 uv sync
 uv run stt              # tray icon; Settings opens until it is set up
 uv run stt install      # optional: start at sign-in + Start menu entry

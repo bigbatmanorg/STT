@@ -255,5 +255,5 @@ Changes made during implementation (with reasons):
   versions ignore it). New keys are registered before they are saved; when Windows refuses
   them, the old keys stay.
 - Local model on Windows: `%LOCALAPPDATA%\<id>\models` (the data folder roams).
-- Runtime: own Windows build of the same patched sherpa-onnx (`build_wheel.ps1`), pinned
-  to a local file until published.
+- Runtime: own Windows build of the same patched sherpa-onnx (`build_wheel.ps1`),
+  release `runtime-sherpa-onnx-2.0.3-win-p1`, pinned by URL and SHA-256.
