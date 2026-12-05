@@ -3,7 +3,7 @@
 [app]
 id = "io.github.bigbatmanorg.stt"
 name = "STT"
-version = "0.1.0"
+version = "0.2.0"
 entry = "app.py"
 
 [package]

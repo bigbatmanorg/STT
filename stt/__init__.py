@@ -7,7 +7,7 @@ from __future__ import annotations
 # (`uv tool install`) has no app.toml.
 APP_ID = "io.github.bigbatmanorg.stt"
 APP_NAME = "STT"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 # Earlier IDs whose folders are moved to APP_ID's on start (stt/legacy.py).
 LEGACY_APP_IDS = ("org.example.stt",)
 

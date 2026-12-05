@@ -161,6 +161,7 @@ def test_install_removes_entries_of_the_earlier_app_id(tmp_path):
     assert install.locations(env)["entry"].exists()
 
 
+@linux_only
 def test_launcher_is_the_bundle_script_when_set(tmp_path, monkeypatch):
     script = tmp_path / "stt"
     script.write_text("#!/bin/sh\n")

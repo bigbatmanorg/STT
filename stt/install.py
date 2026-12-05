@@ -71,13 +71,16 @@ def launcher() -> list[str]:
     ``STT_LAUNCHER``), else this venv's Python (not resolved). On Windows the
     console-less ``pythonw.exe`` next to it, so no console window opens."""
     bundle = os.environ.get("STT_LAUNCHER", "")
-    if bundle and os.path.isabs(bundle) and os.access(bundle, os.X_OK):
-        return [bundle]
     python = Path(sys.executable).absolute()
     if sys.platform == "win32":
         windowless = python.with_name("pythonw.exe")
         if windowless.is_file():
             python = windowless
+        # Windows bundle: a launcher script (stt-launch.py) run by its own Python.
+        if bundle and os.path.isabs(bundle) and bundle.endswith(".py") and os.path.isfile(bundle):
+            return [str(python), "-I", bundle]
+    elif bundle and os.path.isabs(bundle) and os.access(bundle, os.X_OK):
+        return [bundle]
     return [str(python), "-m", "stt"]
 
 

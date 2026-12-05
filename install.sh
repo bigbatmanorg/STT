@@ -25,7 +25,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'STT install: %s\n' "$*" >&2; exit 1; }
 
 # 1. Machine
-[ "$(uname -s)" = Linux ] || die "STT runs on Linux only (Windows is planned)."
+[ "$(uname -s)" = Linux ] || die "This installer is for Linux; on Windows use install.ps1 (see the README)."
 [ "$(uname -m)" = x86_64 ] || die "STT needs an x86_64 machine; this one is $(uname -m)."
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')
 [ -n "$glibc" ] || die "glibc was not found; STT needs glibc 2.39 or newer."

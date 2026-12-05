@@ -659,12 +659,18 @@ def exit_status(code: int | None, stop_requested: bool) -> int:
     return 0 if stop_requested else int(code or 0)
 
 
+def windowless() -> bool:
+    """Started without a console to read: pythonw.exe (Start menu, sign-in, ``stt install``,
+    which also points its output at NUL) or no stderr at all."""
+    return sys.stderr is None or Path(sys.executable).name.lower() == "pythonw.exe"
+
+
 def notify_outside(message: str) -> None:
     """Show a message when no service is running (the shortcut has no terminal)."""
     if sys.stderr is not None:
         print(message, file=sys.stderr)
     if sys.platform == "win32":
-        if sys.stderr is None:  # pythonw.exe (Start menu, sign-in): no console to read
+        if windowless():
             from .win32 import message_box
 
             message_box(APP_NAME, message)
@@ -678,9 +684,9 @@ LOG_BYTES = 1_000_000
 
 
 def setup_logging() -> None:
-    """To stderr; without one (pythonw.exe on Windows) to ``<log dir>/stt.log``."""
+    """To stderr; when windowless (pythonw.exe on Windows) to ``<log dir>/stt.log``."""
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-    if sys.stderr is not None:
+    if not windowless():
         logging.basicConfig(level=logging.INFO, format=fmt)
         return
     from logging.handlers import RotatingFileHandler

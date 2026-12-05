@@ -35,6 +35,8 @@ packaging/requirements.sh --wheelhouse .work/wheelhouse   # requirements.txt + a
 uv run neutralino build --mode managed --wheelhouse .work/wheelhouse   # installer
 uv run pytest                             # tests (needs dbus-daemon for test_portal.py)
 packaging/bundle.sh                       # release bundle: dist/stt-linux-x86_64.tar.gz + SHA256SUMS
+powershell -File packaging\bundle_windows.ps1   # Windows: dist\stt-windows-x86_64.zip, line added to
+                                          # SHA256SUMS (bundle.sh rewrites that file: build Linux first)
 STT_TEST_MODEL_ROOT=<models dir> STT_TEST_CLIP=<speech.wav> uv run pytest tests/test_local.py  # real model
 uv run ruff format stt tests app.py && uv run ruff check stt tests app.py
 ```

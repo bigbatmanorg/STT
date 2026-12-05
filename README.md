@@ -15,8 +15,7 @@ is pasted once, at the end. The local model (NVIDIA Nemotron Labs Unified ASR 0.
 English and Czech, CPU, licence OpenMDW-1.1) is downloaded from Settings: 0.64 GB
 download, 1.4 GB on disk, about 1 GB of memory while loaded.
 
-Linux (KDE Plasma, Wayland or X11). Windows 11 runs from a source checkout on the `windows`
-branch (not released yet, see "Windows (preview)" below and [specs/SPEC.md](specs/SPEC.md)).
+Linux (KDE Plasma, Wayland or X11) and Windows 10/11 x64.
 
 ## Install (Linux)
 
@@ -74,19 +73,31 @@ The local speech runtime is our own build of sherpa-onnx
 ([packaging/sherpa-onnx](packaging/sherpa-onnx/README.md)), which is why STT needs
 Python 3.14 and glibc 2.39.
 
-## Windows (preview)
+## Install (Windows)
 
-Needs `git` and `uv`. Python 3.14 and our Windows build of the speech runtime
-(release `runtime-sherpa-onnx-2.0.3-win-p1` in `bigbatmanorg/stt-models`) are fetched by uv:
+Windows 10 or 11, 64-bit, with the WebView2 runtime (part of Windows 11). No administrator
+rights needed.
+
+**1. One command** in PowerShell:
 
 ```powershell
-git clone -b windows https://github.com/bigbatmanorg/STT; cd STT
-uv sync
-uv run stt              # tray icon; Settings opens until it is set up
-uv run stt install      # optional: start at sign-in + Start menu entry
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/bigbatmanorg/STT/master/install.ps1 | iex"
 ```
 
-The shortcut is Ctrl+Alt+D; choose another one in Settings > Shortcut. The model is stored
+It downloads the latest release bundle, checks its SHA-256, unpacks it into
+`%LOCALAPPDATA%\Programs\STT\` and runs `stt install`: a Start menu entry and start at
+sign-in, started now. Run it again to update.
+
+**2. Download the bundle**: `stt-windows-x86_64.zip` from the
+[latest release](https://github.com/bigbatmanorg/STT/releases/latest) (about 48 MB, with its
+own Python and window runtime). Unzip it where it should stay, then run `stt.cmd install`
+in that folder. `stt.cmd uninstall` removes the Start menu entry and the start at sign-in.
+
+**3. From source** with `uv` (fetches Python 3.14 and our Windows build of the speech
+runtime): `git clone https://github.com/bigbatmanorg/STT`, then `uv sync`, `uv run stt`.
+
+The shortcut is Ctrl+Alt+D; choose another one in Settings > Shortcut (keys Windows already
+uses, such as Win+H, are taken over while STT runs). The model is stored
 in `%LOCALAPPDATA%\io.github.bigbatmanorg.stt\models`, settings in
 `%APPDATA%\io.github.bigbatmanorg.stt\config`, the log (when started without a console)
 in `%LOCALAPPDATA%\io.github.bigbatmanorg.stt\log\stt.log`. Paste does not reach programs

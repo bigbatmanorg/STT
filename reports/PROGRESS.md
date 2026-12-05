@@ -275,3 +275,25 @@ Evidence: 175 passed, 8 skipped; filter decisions (`ComboFilter`) and switching 
 the real hook installs and uninstalls. Not verified: a physical Win+H press (synthetic
 input is injected and ignored by design: user test); keys pressed while an
 administrator window has focus.
+
+## 2026-12-05 — Release 0.2.0 (Linux + Windows): Windows part done, Linux part blocked
+
+User tested the Windows build and asked for the merge and a release. `windows` was
+fast-forwarded into `master` (one codebase: platform code is chosen at run time).
+
+| Item | Evidence |
+| --- | --- |
+| Version 0.2.0 | `stt/__init__.py`, `app.toml`, `pyproject.toml`; `tests/test_metadata.py` |
+| Windows bundle (`packaging/bundle_windows.ps1`) | `stt-windows-x86_64.zip`, 47.8 MB: standalone CPython 3.14.10, locked wheels (hashes), STT wheel, runtime; checks: own prefix, `--version`, imports, no file records the build folder or the home folder |
+| `install.ps1` from a local release folder into a throwaway profile | Unpacked, `stt install`: Start-menu link, `Run` value `pythonw.exe -I …\stt-launch.py`, started windowless (no console process), log written, shortcut registered, `stt.cmd settings` answered, local model recognized the English clip with the bundle's Python; `stt.cmd uninstall` quit it and removed link and `Run` value |
+| C++ runtime | `dumpbin /dependents`: sherpa-onnx, ONNX Runtime and the window runtime need none; others need only `VCRUNTIME140.dll`, which the bundled Python carries |
+
+Found and fixed: started by `stt install`, STT logged into NUL (output redirected, so
+stderr existed); now any `pythonw.exe` start logs to the file. uv on this machine fails
+on its `3.14` link after installing Python; the bundle script checks the folder instead.
+
+Blocked: the Linux bundle and a Linux test run of the shared code changes. No WSL here,
+and the lab hosts refuse this machine's SSH key. Not published yet: `install.sh` takes the
+Linux bundle from the latest release, so a release without it would break Linux installs.
+Not verified: a Windows machine without Visual Studio (inspection only); the real
+download path of `install.ps1` (only a local folder).
