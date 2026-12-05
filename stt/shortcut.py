@@ -224,6 +224,7 @@ class WindowsShortcut:
         self.on_status = on_status
         self.status = ShortcutStatus(False, "", "Registering the shortcut…")
         self._hotkey: Any = None
+        self.taken_over = False  # held by a keyboard hook, not RegisterHotKey
         try:
             self.keys = hotkey.parse(keys)
         except ValueError:
@@ -234,29 +235,41 @@ class WindowsShortcut:
         self.on_status(status)
 
     def _register(self, keys: hotkey.Hotkey) -> str:
-        """Register ``keys``; '' on success, else why not."""
+        """Register ``keys``; '' on success, else why not. Keys that Windows or another
+        program already registered are taken over with a keyboard hook."""
         registered = self.win32.Hotkey(keys.modifiers, keys.vk, self.on_activate)
         if registered.start():
-            self._hotkey, self.keys = registered, keys
+            self._hotkey, self.keys, self.taken_over = registered, keys, False
             return ""
-        return registered.error
+        hooked = self.win32.KeyboardHook(keys.modifiers, keys.vk, self.on_activate)
+        if hooked.start():
+            self._hotkey, self.keys, self.taken_over = hooked, keys, True
+            return ""
+        return f"{registered.error} Taking it over failed too: {hooked.error}"
+
+    def _trigger(self) -> str:
+        return (
+            f"{self.keys.label} (taken over from Windows or another program)"
+            if self.taken_over
+            else self.keys.label
+        )
 
     def start(self) -> None:
         error = self._register(self.keys)
         if error:
             self._report(ShortcutStatus(False, "", f"{self.keys.label} could not be registered: {error}"))
         else:
-            self._report(ShortcutStatus(True, self.keys.label, ""))
+            self._report(ShortcutStatus(True, self._trigger(), ""))
 
     def bind(self) -> str:
         """Register again (e.g. after the program that held the keys quit)."""
         if self.status.available:
-            return self.keys.label
+            return self._trigger()
         self.close()
         self.start()
         if not self.status.available:
             raise AppError(self.status.message)
-        return self.keys.label
+        return self._trigger()
 
     def change(self, text: str) -> str:
         """Switch to other keys at once. When Windows refuses them, the previous keys
@@ -270,11 +283,11 @@ class WindowsShortcut:
         error = self._register(new)
         if error:
             if was_on and not self._register(old):
-                self._report(ShortcutStatus(True, old.label, ""))
+                self._report(ShortcutStatus(True, self._trigger(), ""))
                 raise AppError(f"{new.label} could not be registered: {error} {old.label} is still in use.")
             raise AppError(f"{new.label} could not be registered: {error}")
-        self._report(ShortcutStatus(True, new.label, ""))
-        return new.label
+        self._report(ShortcutStatus(True, self._trigger(), ""))
+        return self._trigger()
 
     def wait_released(self, timeout: float) -> bool:
         keys = (*self.win32.MODIFIER_KEYS, self.keys.vk)

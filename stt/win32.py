@@ -265,3 +265,154 @@ class Hotkey:
         if self._thread is not None and self._thread.is_alive() and self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
             self._thread.join(3)
+
+
+# ------------------------------------------------------------------ keyboard hook
+
+WH_KEYBOARD_LL = 13
+HC_ACTION = 0
+LLKHF_INJECTED = 0x10
+WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
+WM_APP_MASK = 0x8000 + 1
+MASK_KEY = 0xE8  # unassigned virtual key: tells the shell "another key was pressed"
+LRESULT = ctypes.c_ssize_t
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("vkCode", wintypes.DWORD),
+        ("scanCode", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+user32.SetWindowsHookExW.restype = ctypes.c_void_p
+user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+user32.CallNextHookEx.restype = LRESULT
+user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+
+
+def held_modifiers() -> int:
+    """The modifier keys held now, as RegisterHotKey flags."""
+    flags = 0
+    if user32.GetAsyncKeyState(VK_CONTROL) & 0x8000:
+        flags |= MOD_CONTROL
+    if user32.GetAsyncKeyState(VK_MENU) & 0x8000:
+        flags |= MOD_ALT
+    if user32.GetAsyncKeyState(VK_SHIFT) & 0x8000:
+        flags |= MOD_SHIFT
+    if (user32.GetAsyncKeyState(VK_LWIN) | user32.GetAsyncKeyState(VK_RWIN)) & 0x8000:
+        flags |= MOD_WIN
+    return flags
+
+
+class ComboFilter:
+    """Decides, per key event, whether the shortcut was pressed and whether the event
+    is withheld from Windows (pure logic, no Win32 calls).
+
+    Only the exact modifiers match (Ctrl+Win+H does not trigger Win+H). Injected
+    events (our own paste keys) pass. While the key is held, repeats and the release
+    are withheld too. ``mask``: Alt or Win was part of it, so their lone release would
+    open the Start menu or a menu bar unless another key is reported in between.
+    """
+
+    def __init__(self, modifiers: int, vk: int):
+        self.modifiers, self.vk = modifiers, vk
+        self.held = False
+
+    def event(self, vk: int, down: bool, injected: bool, modifiers: int) -> tuple[bool, bool, bool]:
+        """-> (withhold, pressed, mask)."""
+        if injected or vk != self.vk:
+            return False, False, False
+        if down:
+            if self.held:
+                return True, False, False  # auto-repeat
+            if modifiers != self.modifiers:
+                return False, False, False
+            self.held = True
+            return True, True, bool(self.modifiers & (MOD_ALT | MOD_WIN))
+        if not self.held:
+            return False, False, False
+        self.held = False
+        return True, False, False
+
+
+class KeyboardHook:
+    """Takes over a shortcut that Windows or another program already registered: a
+    low-level keyboard hook (``WH_KEYBOARD_LL``) sees the keys before any hotkey and
+    withholds the matching ones. Same interface as ``Hotkey``.
+
+    The hook runs on its own message-loop thread and must answer fast (Windows drops
+    slow hooks), so ``on_press`` only starts work elsewhere. Windows never lets a
+    program take Win+L or Ctrl+Alt+Delete (refused in stt/hotkey.py).
+    """
+
+    def __init__(self, modifiers: int, vk: int, on_press: Callable[[], None]):
+        self.filter = ComboFilter(modifiers, vk)
+        self.on_press = on_press
+        self._thread: threading.Thread | None = None
+        self._thread_id = 0
+        self._ready = threading.Event()
+        self._proc = HOOKPROC(self._callback)  # kept alive while the hook exists
+        self.error = ""
+
+    def start(self, timeout: float = 5.0) -> bool:
+        self._thread = threading.Thread(target=self._run, name="stt-keyhook", daemon=True)
+        self._thread.start()
+        if not self._ready.wait(timeout):
+            self.error = "The keyboard hook thread did not start."
+        return not self.error
+
+    def _callback(self, code: int, wparam: int, lparam: int) -> int:
+        try:
+            if code == HC_ACTION and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP):
+                info = KBDLLHOOKSTRUCT.from_address(lparam)
+                if info.vkCode != self.filter.vk:  # every other key: pass at once
+                    return user32.CallNextHookEx(None, code, wparam, lparam)
+                down = wparam in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                withhold, pressed, mask = self.filter.event(
+                    info.vkCode, down, bool(info.flags & LLKHF_INJECTED), held_modifiers() if down else 0
+                )
+                if mask:
+                    user32.PostThreadMessageW(self._thread_id, WM_APP_MASK, 0, 0)
+                if pressed:
+                    try:
+                        self.on_press()
+                    except Exception:
+                        log.exception("shortcut handler failed")
+                if withhold:
+                    return 1
+        except Exception:
+            log.exception("keyboard hook failed")
+        return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _run(self) -> None:
+        msg = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # create the thread's queue
+        self._thread_id = kernel32.GetCurrentThreadId()
+        hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, kernel32.GetModuleHandleW(None), 0)
+        if not hook:
+            self.error = ctypes.FormatError(ctypes.get_last_error()).strip()
+            self._ready.set()
+            return
+        self._ready.set()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == WM_APP_MASK:
+                    try:
+                        send_keys([MASK_KEY])
+                    except AppError as exc:
+                        log.warning("mask key: %s", exc)
+        finally:
+            user32.UnhookWindowsHookEx(hook)
+
+    def close(self) -> None:
+        if self._thread is not None and self._thread.is_alive() and self._thread_id:
+            user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+            self._thread.join(3)

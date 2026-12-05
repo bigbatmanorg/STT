@@ -2,7 +2,8 @@
 
 Modifiers: ctrl, alt, shift, win. Key: a letter, a digit, F1–F24 or one of NAMED_KEYS.
 At least one modifier is required, except for F-keys and the rarely used keys in
-SOLO_KEYS, so ordinary typing is never taken over.
+SOLO_KEYS, so ordinary typing is never taken over. Keys Windows already uses (e.g.
+Win+H) are taken over while STT runs (stt/win32.py KeyboardHook), except RESERVED.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ NAMED_KEYS = {
     "printscreen": 0x2C,
 }
 SOLO_KEYS = {"pause", "scrolllock"}
+# Handled by Windows below any program (the secure attention sequence, lock screen).
+RESERVED = {"win+l", "ctrl+alt+delete"}
 LABELS = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win"}
 
 
@@ -69,6 +72,8 @@ def parse(text: str) -> Hotkey:
     if not names and not (is_function or key in SOLO_KEYS):
         raise ValueError("Add ctrl, alt, shift or win, so normal typing is not taken over")
     ordered = [m for m in MODIFIER_ORDER if m in names]
+    if "+".join([*ordered, key]) in RESERVED:
+        raise ValueError("Windows keeps this combination for itself; no program can use it")
     flags = 0
     for name in ordered:
         flags |= MODIFIERS[name]

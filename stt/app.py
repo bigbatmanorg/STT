@@ -470,7 +470,9 @@ class Service:
                 hint = (
                     "Press the shortcut once to record, again to transcribe and paste. STT "
                     "registers it itself while it runs. Type your own keys below, e.g. "
-                    "ctrl+shift+space, alt+q or f9 (modifiers: ctrl, alt, shift, win)."
+                    "ctrl+shift+space, alt+q or f9 (modifiers: ctrl, alt, shift, win). Keys "
+                    "Windows or another program already uses (e.g. win+h) are taken over "
+                    "while STT runs and work as before after it quits."
                 )
             else:
                 hint = (

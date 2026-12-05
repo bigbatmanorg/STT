@@ -44,6 +44,8 @@ def test_hotkey_parse(text, normalized, label, mods, vk):
         ("ctrl+ctrl+d", "twice"),
         ("ctrl+ž", "Unknown key"),
         ("ctrl+f25", "Unknown key"),
+        ("win+l", "Windows keeps"),
+        ("alt+ctrl+delete", "Windows keeps"),
     ],
 )
 def test_hotkey_parse_refuses(text, message):
@@ -84,12 +86,24 @@ class FakeHotkey:
         FakeHotkey.live.remove(self)
 
 
+class FakeHook(FakeHotkey):
+    fails = False
+
+    def start(self):
+        if FakeHook.fails:
+            self.error = "hook refused"
+            return False
+        FakeHotkey.live.append(self)
+        return True
+
+
 @pytest.fixture
 def fake_win32(monkeypatch):
-    FakeHotkey.taken, FakeHotkey.live = set(), []
+    FakeHotkey.taken, FakeHotkey.live, FakeHook.fails = set(), [], False
     released = []
     fake = types.ModuleType("stt.win32")
     fake.Hotkey = FakeHotkey
+    fake.KeyboardHook = FakeHook
     fake.MODIFIER_KEYS = (0x10, 0x11)
     fake.wait_keys_released = lambda keys, timeout: released.append(keys) or True
     fake.released = released
@@ -129,11 +143,26 @@ def test_change_switches_keys(fake_win32):
     assert statuses[-1].trigger == "Alt+Q"
 
 
-def test_change_to_taken_keys_keeps_the_old_ones(fake_win32):
+def test_change_to_keys_windows_uses_takes_them_over(fake_win32):
+    s, pressed, statuses = make_shortcut()
+    s.start()
+    FakeHotkey.taken = {(0x8, ord("H"))}  # Win+H: Windows voice typing
+    assert s.change("win+h") == "Win+H (taken over from Windows or another program)"
+    assert [(type(h), h.combo) for h in FakeHotkey.live] == [(FakeHook, (0x8, ord("H")))]
+    assert statuses[-1].available and statuses[-1].trigger.startswith("Win+H")
+    FakeHotkey.live[0].on_press()
+    assert pressed == [1]
+    assert s.change("ctrl+alt+d") == "Ctrl+Alt+D"  # back to a free one: no hook left
+    assert [type(h) for h in FakeHotkey.live] == [FakeHotkey]
+
+
+def test_change_keeps_the_old_keys_when_taking_over_fails(fake_win32):
     s, _, statuses = make_shortcut()
     s.start()
-    FakeHotkey.taken = {(0x1, ord("Q"))}
-    with pytest.raises(AppError, match="Alt\\+Q could not be registered.*Ctrl\\+Alt\\+D is still in use"):
+    FakeHotkey.taken, FakeHook.fails = {(0x1, ord("Q"))}, True
+    with pytest.raises(
+        AppError, match="Alt\\+Q could not be registered.*hook refused.*Ctrl\\+Alt\\+D is still in use"
+    ):
         s.change("alt+q")
     assert [h.combo for h in FakeHotkey.live] == [(0x3, ord("D"))]
     assert statuses[-1].trigger == "Ctrl+Alt+D"
@@ -147,8 +176,15 @@ def test_change_refuses_bad_text_and_keeps_keys(fake_win32):
     assert [h.combo for h in FakeHotkey.live] == [(0x3, ord("D"))]
 
 
-def test_taken_at_start_is_reported_and_bind_retries(fake_win32):
+def test_taken_at_start_is_taken_over(fake_win32):
     FakeHotkey.taken = {(0x3, ord("D"))}
+    s, _, statuses = make_shortcut()
+    s.start()
+    assert statuses[-1].available and "taken over" in statuses[-1].trigger
+
+
+def test_failure_at_start_is_reported_and_bind_retries(fake_win32):
+    FakeHotkey.taken, FakeHook.fails = {(0x3, ord("D"))}, True
     s, _, statuses = make_shortcut()
     s.start()
     assert not statuses[-1].available and "Another program" in statuses[-1].message
@@ -210,6 +246,35 @@ def test_hotkey_registration_and_conflict():
     third = win32.Hotkey(*combo, on_press=lambda: None)  # free again after close
     assert third.start(), third.error
     third.close()
+
+
+@windows_only
+def test_combo_filter_withholds_only_the_exact_shortcut():
+    from stt import win32
+
+    win, ctrl, h = win32.MOD_WIN, win32.MOD_CONTROL, ord("H")
+    f = win32.ComboFilter(win, h)
+    assert f.event(ord("J"), True, False, win) == (False, False, False)  # other key
+    assert f.event(h, True, False, 0) == (False, False, False)  # plain h: typing
+    assert f.event(h, True, False, win | ctrl) == (False, False, False)  # other combo
+    assert f.event(h, True, True, win) == (False, False, False)  # injected (our paste)
+    assert f.event(h, True, False, win) == (True, True, True)  # pressed; mask the Win key
+    assert f.event(h, True, False, win) == (True, False, False)  # auto-repeat
+    assert f.event(h, False, False, 0) == (True, False, False)  # its release
+    assert f.event(h, False, False, 0) == (False, False, False)  # a later lone release
+    ctrl_shift = win32.ComboFilter(ctrl | win32.MOD_SHIFT, 0x20)
+    assert ctrl_shift.event(0x20, True, False, ctrl | win32.MOD_SHIFT) == (True, True, False)  # no mask
+
+
+@windows_only
+def test_keyboard_hook_installs_and_removes():
+    from stt import win32
+
+    hook = win32.KeyboardHook(win32.MOD_CONTROL | win32.MOD_ALT | win32.MOD_SHIFT, 0x87, lambda: None)
+    assert hook.start(), hook.error
+    assert hook._thread.is_alive()
+    hook.close()
+    assert not hook._thread.is_alive()
 
 
 @windows_only

@@ -258,3 +258,20 @@ https://github.com/bigbatmanorg/stt-models/releases/tag/runtime-sherpa-onnx-2.0.
 (wheel, patches, `build_wheel.ps1`, `SHA256SUMS`) and pinned by URL + SHA-256. `uv sync`
 downloaded it from the release; 169 passed, 8 skipped (real-model test included).
 Branch `windows` pushed. A fresh clone on another Windows machine is not verified.
+
+## 2026-12-05 — Windows: taking over shortcuts Windows already uses
+
+User test: `win+h` was refused ("Another program already uses this key combination";
+Windows voice typing owns it). Request: take over such shortcuts.
+
+When `RegisterHotKey` refuses the keys, STT installs a low-level keyboard hook
+(`WH_KEYBOARD_LL`, `stt/win32.py` `KeyboardHook`) that withholds exactly that combination
+(exact modifiers; injected keys pass, so STT's own Ctrl+V never triggers it) and reports
+an unassigned key (vk E8) so a lone Win or Alt release does not open the Start menu or a
+menu bar. Settings shows "Win+H (taken over from Windows or another program)". Windows
+keeps Win+L and Ctrl+Alt+Delete for itself; Settings refuses them with a message.
+
+Evidence: 175 passed, 8 skipped; filter decisions (`ComboFilter`) and switching with fakes;
+the real hook installs and uninstalls. Not verified: a physical Win+H press (synthetic
+input is injected and ignored by design: user test); keys pressed while an
+administrator window has focus.
