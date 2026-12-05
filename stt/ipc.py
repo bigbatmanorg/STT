@@ -1,8 +1,8 @@
 """Single instance per user and the local command channel (`stt toggle` etc.).
 
 Linux: a Unix socket in a private (0700) directory under $XDG_RUNTIME_DIR.
-Windows (milestone 2, untested): a named pipe; the pipe's default ACL admits
-only the same user and administrators for writing.
+Windows: a named pipe; the pipe's default ACL admits only the same user and
+administrators for writing. The lock file is in the user's temp folder.
 """
 
 from __future__ import annotations
@@ -119,6 +119,15 @@ class CommandServer:
     def close(self) -> None:
         self._stop.set()
         addr, family = address()
+        if family == "AF_PIPE" and self._thread.is_alive():
+            # A pending accept holds a listening pipe instance that close() does not
+            # reach: a later client would connect to it and get no answer. Wake the
+            # accept with one connection; the loop then sees the stop and returns.
+            try:
+                Client(addr, family=family).close()
+            except OSError:
+                pass
+            self._thread.join(2)
         self._listener.close()
         if family == "AF_UNIX":
             Path(addr).unlink(missing_ok=True)
@@ -132,7 +141,12 @@ def send(command: str, timeout: float = 5.0) -> str:
     try:
         conn = Client(addr, family=family)
     except (OSError, EOFError) as exc:
-        raise AppError("STT is not running. Start it with 'stt' or 'systemctl --user start stt'.") from exc
+        how = (
+            "from the Start menu or with 'stt'"
+            if sys.platform == "win32"
+            else "with 'stt' or 'systemctl --user start stt'"
+        )
+        raise AppError(f"STT is not running. Start it {how}.") from exc
     with conn:
         conn.send_bytes(command.encode("ascii"))
         if not conn.poll(timeout):

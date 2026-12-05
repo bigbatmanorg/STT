@@ -87,6 +87,11 @@ out on purpose: it is for maintaining the toolkit itself.
 
 ## Decisions
 
+- 2026-12-05: Milestone 2 (Windows) on branch `windows` until finished (user decision).
+  Windows sherpa-onnx wheel: `packaging/sherpa-onnx/build_wheel.ps1`; pinned via
+  `[tool.uv.sources]` to `.work/wheels/` (temporary, until published). Tests isolate the
+  command pipe by `USERNAME` (`tests/conftest.py`): without it they reached a running STT.
+
 - 2026-12-05: Flat layout with `app.py` shim, so one package serves `uv run stt` and
   `neutralino build`.
 - 2026-12-05 (revised same day after user test): Shortcut via the XDG GlobalShortcuts

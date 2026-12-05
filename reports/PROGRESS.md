@@ -221,3 +221,34 @@ Not verified: Ubuntu, Fedora and other distributions (only Debian 13); non-apt s
 a list of libraries, not an install. The user must press "Set up shortcut" once again
 (the desktop keeps the binding per app ID). Lab side effect: `libayatana-appindicator3-1`
 and four small dependencies stay installed on the shared Linux lab VM.
+
+## 2026-12-05 — Milestone 2: Windows (branch `windows`, in progress)
+
+Machine: Windows 11 Pro, i5-1245U, Python 3.14.10 (uv), MSVC 14.44.
+
+| Item | Evidence |
+| --- | --- |
+| Service starts: settings window, tray, status window process, shortcut | Real start with a throwaway profile; log `shortcut: available=True trigger='Ctrl+Alt+D'` |
+| Remote recognition, paste, Ctrl+Alt+D | User test on this machine (reported working) |
+| Model download from Settings | User did it in the test instance; installed 1.4 GB, Settings shows "Installed" |
+| Local model in the app (the user's error "No module named 'sherpa_onnx'") | Cause: sherpa-onnx declared for Linux only, so `uv run` removed / never installed it. Fix: own Windows wheel + `win32` pin. `uv run stt`: service process has `onnxruntime.dll` loaded, 807 MB, no warning |
+| Local recognition, both modes | Real-model test passed; synthetic English clip recognized word for word; Settings Test code path OK in both modes |
+| Clipboard (Unicode), hotkey registration and conflict, `SendInput` layout, Run value, Start-menu link, pipe channel | `tests/test_windows.py` on Windows |
+| Custom shortcut | Parser, config and switching (incl. refused keys keep the old ones) tested with a fake Win32 layer; real registration tested |
+
+Tests: 169 passed, 8 skipped (Linux-only paths: systemd/desktop entries, `sh` helpers,
+`xrdb`, POSIX modes, legacy XDG folders, D-Bus portal). Ruff clean.
+
+Found and fixed: a closed named-pipe server left a listening instance (later `stt toggle`
+reached a dead server); patches got CRLF from `core.autocrlf` (`.gitattributes`); the
+recognition form would have reset the shortcut on Save.
+
+Incident: before `tests/conftest.py`, the IPC tests used the real pipe name and sent one
+`toggle` to the running test instance. I quit that instance (cancels without paste); its
+log shows no transcription.
+
+Not verified: the custom shortcut in the real app (user test); `stt install` with enable
+(Run value + start) on the real profile; the status window's focus behaviour and DPI
+scaling (user saw paste work); the brief settings-window flash at start (Linux GTK
+workaround still runs on Windows); a release bundle or managed build for Windows; the
+wheel is not published.

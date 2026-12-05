@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from . import AppError
+from . import AppError, hotkey
 from .portal import PORTAL, SESSION, _add_match, _register_app, _request
 
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
@@ -201,3 +201,86 @@ class GlobalShortcut:
         if self._bus is not None:
             self._bus.disconnect()
             self._bus = None
+
+
+class WindowsShortcut:
+    """Windows: STT registers the shortcut itself (``RegisterHotKey``); no dialog.
+
+    ``keys`` is the setting's text form (stt/hotkey.py), default Ctrl+Alt+D. Same
+    interface as ``GlobalShortcut``, plus ``change``. ``on_activate`` runs on the
+    hotkey thread.
+    """
+
+    def __init__(
+        self,
+        on_activate: Callable[[], None],
+        on_status: Callable[[ShortcutStatus], None],
+        keys: str = hotkey.DEFAULT,
+    ):
+        from . import win32
+
+        self.win32 = win32
+        self.on_activate = on_activate
+        self.on_status = on_status
+        self.status = ShortcutStatus(False, "", "Registering the shortcut…")
+        self._hotkey: Any = None
+        try:
+            self.keys = hotkey.parse(keys)
+        except ValueError:
+            self.keys = hotkey.parse(hotkey.DEFAULT)
+
+    def _report(self, status: ShortcutStatus) -> None:
+        self.status = status
+        self.on_status(status)
+
+    def _register(self, keys: hotkey.Hotkey) -> str:
+        """Register ``keys``; '' on success, else why not."""
+        registered = self.win32.Hotkey(keys.modifiers, keys.vk, self.on_activate)
+        if registered.start():
+            self._hotkey, self.keys = registered, keys
+            return ""
+        return registered.error
+
+    def start(self) -> None:
+        error = self._register(self.keys)
+        if error:
+            self._report(ShortcutStatus(False, "", f"{self.keys.label} could not be registered: {error}"))
+        else:
+            self._report(ShortcutStatus(True, self.keys.label, ""))
+
+    def bind(self) -> str:
+        """Register again (e.g. after the program that held the keys quit)."""
+        if self.status.available:
+            return self.keys.label
+        self.close()
+        self.start()
+        if not self.status.available:
+            raise AppError(self.status.message)
+        return self.keys.label
+
+    def change(self, text: str) -> str:
+        """Switch to other keys at once. When Windows refuses them, the previous keys
+        stay registered and AppError says why. Returns the new label."""
+        try:
+            new = hotkey.parse(text)
+        except ValueError as exc:
+            raise AppError(str(exc)) from None
+        old, was_on = self.keys, self.status.available
+        self.close()
+        error = self._register(new)
+        if error:
+            if was_on and not self._register(old):
+                self._report(ShortcutStatus(True, old.label, ""))
+                raise AppError(f"{new.label} could not be registered: {error} {old.label} is still in use.")
+            raise AppError(f"{new.label} could not be registered: {error}")
+        self._report(ShortcutStatus(True, new.label, ""))
+        return new.label
+
+    def wait_released(self, timeout: float) -> bool:
+        keys = (*self.win32.MODIFIER_KEYS, self.keys.vk)
+        return self.win32.wait_keys_released(keys, timeout)
+
+    def close(self) -> None:
+        if self._hotkey is not None:
+            self._hotkey.close()
+            self._hotkey = None

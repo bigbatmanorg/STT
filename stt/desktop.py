@@ -1,7 +1,7 @@
 """Clipboard and paste keystroke for the current desktop session.
 
 Linux Wayland: wl-copy + RemoteDesktop portal. Linux X11: xclip or xsel + xdotool.
-Windows is milestone 2 (see specs/SPEC.md).
+Windows: Win32 clipboard + SendInput (stt/win32.py).
 """
 
 from __future__ import annotations
@@ -111,6 +111,28 @@ class X11Desktop:
         pass
 
 
+class WindowsDesktop:
+    """Win32 clipboard (CF_UNICODETEXT) and ``SendInput`` for the paste keys.
+
+    Windows does not let ``SendInput`` reach a window of a program running as
+    administrator (UIPI); the text is then still on the clipboard.
+    """
+
+    def __init__(self) -> None:
+        from . import win32
+
+        self.win32 = win32
+
+    def copy(self, text: str) -> None:
+        self.win32.set_clipboard(text)
+
+    def paste(self, keys: str) -> None:
+        self.win32.send_keys(self.win32.PASTE_KEYS[keys])
+
+    def close(self) -> None:
+        pass
+
+
 def create(token_path: Path) -> Desktop:
     session = session_type()
     if session == "wayland":
@@ -118,5 +140,5 @@ def create(token_path: Path) -> Desktop:
     if session == "x11":
         return X11Desktop()
     if session == "windows":
-        raise AppError("Clipboard and paste on Windows are not implemented yet (milestone 2).")
+        return WindowsDesktop()
     raise AppError("No graphical session was found (WAYLAND_DISPLAY and DISPLAY are not set).")

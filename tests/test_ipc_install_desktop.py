@@ -1,9 +1,12 @@
 import os
 import stat
+import sys
 
 import pytest
 
 from stt import APP_ID, AppError, desktop, install, ipc
+
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="Linux code path")
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +26,7 @@ def test_instance_lock_is_exclusive():
     b.release()
 
 
+@linux_only
 def test_runtime_dir_is_private(runtime):
     path = ipc.runtime_dir()
     assert path == runtime / APP_ID
@@ -63,6 +67,7 @@ def test_send_without_service():
         ipc.send("toggle")
 
 
+@linux_only
 def test_install_writes_entries_and_unit(tmp_path):
     env = {
         "HOME": str(tmp_path),
@@ -93,6 +98,10 @@ def test_exec_quoting_escapes_specials():
 
 
 def test_session_type():
+    if sys.platform == "win32":
+        assert desktop.session_type({}) == "windows"
+        assert isinstance(desktop.create(None), desktop.WindowsDesktop)
+        return
     assert desktop.session_type({"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}) == "wayland"
     assert desktop.session_type({"DISPLAY": ":0"}) == "x11"
     assert desktop.session_type({}) == "none"
@@ -104,6 +113,7 @@ def test_missing_helper_is_explained(monkeypatch):
         desktop.run_helper(["wl-copy"], b"x")
 
 
+@linux_only
 def test_failing_helper_reports_exit_and_stderr():
     with pytest.raises(AppError, match=r"'sh' failed \(exit 3\): bad"):
         desktop.run_helper(["sh", "-c", "echo bad >&2; exit 3"])
@@ -122,6 +132,7 @@ def test_x11_uses_xdotool_keysyms(monkeypatch):
     ]
 
 
+@linux_only
 def test_helper_that_forks_a_background_owner_returns_at_once():
     # wl-copy and xclip fork a child that keeps the selection; it inherits the
     # helper's stdio. Waiting for EOF on a pipe would hang until the timeout.
@@ -132,6 +143,7 @@ def test_helper_that_forks_a_background_owner_returns_at_once():
     assert time.monotonic() - start < 1.5
 
 
+@linux_only
 def test_install_removes_entries_of_the_earlier_app_id(tmp_path):
     env = {
         "HOME": str(tmp_path),

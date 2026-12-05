@@ -13,6 +13,9 @@ dependencies = [
     "numpy>=1.26",
     # Own patched build (packaging/sherpa-onnx/): PyPI 2.0.3 cannot run the local model.
     "sherpa-onnx @ https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl#sha256=717da528a11b868fd39d32049e31d7291f9523182ee712f96d66a3c5cb3b4c74 ; sys_platform == 'linux'",
+    # Windows build of the same source (packaging/sherpa-onnx/build_wheel.ps1). TEMPORARY local
+    # path until the wheel is published next to the Linux one (see [tool.uv.sources]).
+    "sherpa-onnx==2.0.3 ; sys_platform == 'win32'",
     "sounddevice>=0.5.6",
     "websockets>=15",
     "zstandard>=0.23",
@@ -33,6 +36,9 @@ build-backend = "uv_build"
 # because neutralino build ships only modules next to the entry.
 module-name = "stt"
 module-root = ""
+
+[tool.uv.sources]
+sherpa-onnx = { path = ".work/wheels/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl", marker = "sys_platform == 'win32'" }
 
 [dependency-groups]
 dev = [

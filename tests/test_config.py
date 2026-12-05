@@ -1,4 +1,5 @@
 import json
+import os
 import stat
 
 from stt.config import Config, ConfigStore, clean, load, save, validate
@@ -27,7 +28,8 @@ def test_save_load_round_trip_private_file(tmp_path):
     path = tmp_path / "cfg" / "config.json"
     cfg = Config(base_url="https://h/v1", api_key="secret", language="sk")
     save(path, cfg)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":  # Windows: the user's profile folder ACL keeps it private
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert load(path) == (cfg, "")
     assert json.loads(path.read_text())["schema"] == 2
 

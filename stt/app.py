@@ -2,7 +2,7 @@
 
 Run:     uv run stt                 start the service (or open Settings if it runs)
          uv run stt toggle          start / stop dictation (bind this to a shortcut)
-         uv run stt install         desktop entries + systemd user service (Linux)
+         uv run stt install         start at sign-in (Linux: systemd unit; Windows: Run key)
 Build:   neutralino build           portable directory (needs Python 3.11+)
 """
 
@@ -21,6 +21,7 @@ import threading
 import wave
 import zlib
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ from .engines import DownloadStatus, Engines, ModelDownload
 from .models import ModelManager
 from .overlay import TRANSCRIBING, Overlay, display_scale, overlay_supported, ui_env
 from .recorder import Recorder
-from .shortcut import GlobalShortcut, ShortcutStatus
+from .shortcut import GlobalShortcut, ShortcutStatus, WindowsShortcut
 
 log = logging.getLogger("stt")
 
@@ -114,6 +115,14 @@ def mode_label(cfg: Config) -> str:
     return f"{source} · real-time" if cfg.realtime else source
 
 
+def models_dir(paths: ui.AppPaths) -> Path:
+    """Linux: the data folder. Windows: %LOCALAPPDATA%\\<id>\\models, because the data
+    folder is in the roaming profile, which must not carry a 1.4 GB model."""
+    if sys.platform == "win32":
+        return paths.cache_dir.parent / "models"
+    return paths.data_dir / "models"
+
+
 def toggle_command() -> str:
     from .install import launcher
 
@@ -126,7 +135,7 @@ class Service:
 
         self.paths = ui.AppPaths(APP_ID)
         self.store = ConfigStore(self.paths.config_dir / "config.json")
-        self.models = ModelManager(self.paths.data_dir / "models")
+        self.models = ModelManager(models_dir(self.paths))
         self.models.cleanup()  # staging left by an interrupted install
         self.engines = Engines(self.models, remote=transcribe)
         self.model_status = ui.State(DownloadStatus("missing", 0.0, ""))
@@ -168,9 +177,13 @@ class Service:
         self._tray_lock = threading.Lock()
         self.status = ui.State(self.readiness())
         self.shortcut_text = ui.State("Connecting to the desktop…")
-        self.shortcut: GlobalShortcut | None = None
+        self.shortcut: GlobalShortcut | WindowsShortcut | None = None
         if sys.platform == "linux":
             self.shortcut = GlobalShortcut(on_activate=self.on_shortcut, on_status=self.on_shortcut_status)
+        elif sys.platform == "win32":
+            self.shortcut = WindowsShortcut(
+                on_activate=self.on_shortcut, on_status=self.on_shortcut_status, keys=self.store.get().hotkey
+            )
         self.controller = Controller(
             recorder=self.recorder,
             transcribe=self.engines.transcribe,
@@ -346,7 +359,7 @@ class Service:
                 k: str(values[k] or "") if k in values else getattr(saved, k)
                 for k in ("base_url", "api_key", "model", "language", "paste_keys", "source")
             }
-            return clean(Config(**text, realtime=bool(values.get("realtime"))))
+            return clean(Config(**text, realtime=bool(values.get("realtime")), hotkey=saved.hotkey))
 
         def save(ev: ui.SubmitEvent) -> None:
             new = read(ev.values)
@@ -453,12 +466,19 @@ class Service:
         with ui.Stack(gap="sm"):
             shortcut_line = ui.Text("", fw=600)
             self.shortcut_text.bind(shortcut_line, "text")
-            ui.Text(
-                "Press the shortcut once to record, again to transcribe and paste. "
-                "“Set up shortcut” asks the desktop to register it; choose or confirm the "
-                "key in the desktop's dialog (suggested: Ctrl+Alt+D).",
-                size="sm",
-            )
+            if sys.platform == "win32":
+                hint = (
+                    "Press the shortcut once to record, again to transcribe and paste. STT "
+                    "registers it itself while it runs. Type your own keys below, e.g. "
+                    "ctrl+shift+space, alt+q or f9 (modifiers: ctrl, alt, shift, win)."
+                )
+            else:
+                hint = (
+                    "Press the shortcut once to record, again to transcribe and paste. "
+                    "“Set up shortcut” asks the desktop to register it; choose or confirm the "
+                    "key in the desktop's dialog (suggested: Ctrl+Alt+D)."
+                )
+            ui.Text(hint, size="sm")
 
             def setup_shortcut() -> None:
                 if self.shortcut is None:
@@ -476,18 +496,62 @@ class Service:
                 finally:
                     setup_button.update(loading=False)
 
+            if isinstance(self.shortcut, WindowsShortcut):
+                self.build_hotkey_form()
             with ui.Group(gap="sm"):
                 setup_button = ui.Button(
-                    "Set up shortcut", variant="light", size="sm", on_click=setup_shortcut
+                    "Register again" if sys.platform == "win32" else "Set up shortcut",
+                    variant="light",
+                    size="sm",
+                    on_click=setup_shortcut,
                 )
             shortcut_result = ui.Text("", size="sm")
             ui.Text(
-                "Without the desktop's shortcut service, bind a shortcut to this command instead:",
+                "To use another key, bind a shortcut to this command instead:"
+                if sys.platform == "win32"
+                else "Without the desktop's shortcut service, bind a shortcut to this command instead:",
                 size="sm",
                 dimmed=True,
             )
             ui.Code(toggle_command(), block=True)
             ui.Text(f"Version {VERSION}. Settings file: {self.store.path}", size="xs", dimmed=True)
+
+    def build_hotkey_form(self) -> None:
+        """Windows: choose the keys; saved only when Windows accepted them."""
+        shortcut = self.shortcut
+        assert isinstance(shortcut, WindowsShortcut)
+
+        def save(ev: ui.SubmitEvent) -> None:
+            text = str(ev.values.get("hotkey") or "")
+            new = clean(replace(self.store.get(), hotkey=text))
+            error = validate(new).get("hotkey")
+            if error:
+                form.set_errors({"hotkey": error})
+                return
+            form.clear_errors()
+            try:
+                label = shortcut.change(new.hotkey)
+            except AppError as exc:
+                form.set_errors({"hotkey": str(exc)})
+                return
+            try:
+                self.store.set(new)
+            except OSError as exc:
+                hotkey_result.update(text=f"{label} works now, but was not saved: {exc.strerror}")
+                return
+            hotkey_result.update(text=f"Saved: {label}")
+
+        with ui.Form(on_submit=save) as form:
+            with ui.Group(gap="sm", align="flex-end"):
+                ui.TextInput(
+                    name="hotkey",
+                    label="Shortcut keys",
+                    value=self.store.get().hotkey,
+                    placeholder="ctrl+alt+d",
+                    size="xs",
+                )
+                ui.Button("Save shortcut", type="submit", size="xs")
+        hotkey_result = ui.Text("", size="sm")
 
     def build_model_panel(self) -> None:
         """State of the local model with Download / Cancel / Remove (inside the form)."""
@@ -595,10 +659,40 @@ def exit_status(code: int | None, stop_requested: bool) -> int:
 
 def notify_outside(message: str) -> None:
     """Show a message when no service is running (the shortcut has no terminal)."""
-    print(message, file=sys.stderr)
+    if sys.stderr is not None:
+        print(message, file=sys.stderr)
+    if sys.platform == "win32":
+        if sys.stderr is None:  # pythonw.exe (Start menu, sign-in): no console to read
+            from .win32 import message_box
+
+            message_box(APP_NAME, message)
+        return
     exe = shutil.which("notify-send") if sys.platform == "linux" else None
     if exe:
         subprocess.run([exe, "--app-name", APP_NAME, APP_NAME, message], check=False, timeout=5)
+
+
+LOG_BYTES = 1_000_000
+
+
+def setup_logging() -> None:
+    """To stderr; without one (pythonw.exe on Windows) to ``<log dir>/stt.log``."""
+    fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    if sys.stderr is not None:
+        logging.basicConfig(level=logging.INFO, format=fmt)
+        return
+    from logging.handlers import RotatingFileHandler
+
+    folder = ui.AppPaths(APP_ID).location("log")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        handler: logging.Handler = RotatingFileHandler(
+            folder / "stt.log", maxBytes=LOG_BYTES, backupCount=1, encoding="utf-8"
+        )
+    except OSError:
+        handler = logging.NullHandler()
+    handler.setFormatter(logging.Formatter(fmt))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -609,11 +703,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("toggle", help="start or stop dictation in the running service")
     sub.add_parser("settings", help="open the settings window of the running service")
     sub.add_parser("quit", help="stop the running service")
-    inst = sub.add_parser("install", help="desktop entries and systemd user service (Linux)")
+    inst = sub.add_parser(
+        "install", help="start at sign-in: systemd user service (Linux), Run key + Start menu (Windows)"
+    )
     inst.add_argument("--no-enable", action="store_true", help="write files only, do not start")
     sub.add_parser("uninstall", help="remove what 'install' created")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging()
 
     try:
         if args.command in ("toggle", "settings", "quit"):

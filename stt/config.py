@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from urllib.parse import urlparse
 
+from . import hotkey
+
 SCHEMA = 2  # 1 -> 2: added source and realtime (defaults keep the old behaviour)
 PASTE_KEYS = ("ctrl+v", "ctrl+shift+v", "shift+insert")
 SOURCES = ("remote", "local")
@@ -25,6 +27,9 @@ class Config:
     paste_keys: str = "ctrl+v"
     source: str = "remote"  # remote server or the downloaded local model
     realtime: bool = False  # stream audio while speaking and show live text
+    # Windows global shortcut (stt/hotkey.py). Added without a schema change: older
+    # versions ignore unknown keys, and a missing key means the default.
+    hotkey: str = hotkey.DEFAULT
 
 
 def validate(cfg: Config) -> dict[str, str]:
@@ -47,12 +52,21 @@ def validate(cfg: Config) -> dict[str, str]:
         errors["language"] = "Use a 2-letter language code such as en, or leave empty"
     if cfg.paste_keys not in PASTE_KEYS:
         errors["paste_keys"] = "Choose one of: " + ", ".join(PASTE_KEYS)
+    try:
+        hotkey.parse(cfg.hotkey)
+    except ValueError as exc:
+        errors["hotkey"] = str(exc)
     return errors
 
 
 def clean(cfg: Config) -> Config:
+    try:
+        keys = hotkey.parse(cfg.hotkey).text  # e.g. "Alt + Ctrl + D" -> "ctrl+alt+d"
+    except ValueError:
+        keys = cfg.hotkey.strip()  # validate() reports it
     return replace(
         cfg,
+        hotkey=keys,
         base_url=cfg.base_url.strip(),
         api_key=cfg.api_key.strip(),
         model=cfg.model.strip(),

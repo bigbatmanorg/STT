@@ -1,5 +1,8 @@
+import sys
 import tomllib
 from pathlib import Path
+
+import pytest
 
 import stt
 from stt import legacy
@@ -24,6 +27,7 @@ def xdg(tmp_path):
     }
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="XDG folders; the earlier ID existed only on Linux")
 def test_folders_of_the_earlier_id_are_moved(tmp_path):
     env = xdg(tmp_path)
     (tmp_path / "cfg/org.example.stt").mkdir(parents=True)

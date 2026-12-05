@@ -1,4 +1,5 @@
 """Per-user integration on Linux: desktop entries and a systemd user service.
+(Windows: stt/install_windows.py.)
 
 - ``<APP_ID>.desktop``: the app's identity for XDG portals (needed for paste on
   Wayland) and a menu entry that starts STT or opens its Settings.
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 
 from . import APP_ID, APP_NAME, LEGACY_APP_IDS, AppError
+from . import install_windows as windows
 
 UNIT = "stt.service"
 
@@ -66,11 +68,17 @@ def ensure_runtime() -> str:
 
 def launcher() -> list[str]:
     """The command that starts this installation: the bundle's ``stt`` script (it sets
-    ``STT_LAUNCHER``), else this venv's Python (not resolved)."""
+    ``STT_LAUNCHER``), else this venv's Python (not resolved). On Windows the
+    console-less ``pythonw.exe`` next to it, so no console window opens."""
     bundle = os.environ.get("STT_LAUNCHER", "")
     if bundle and os.path.isabs(bundle) and os.access(bundle, os.X_OK):
         return [bundle]
-    return [str(Path(sys.executable).absolute()), "-m", "stt"]
+    python = Path(sys.executable).absolute()
+    if sys.platform == "win32":
+        windowless = python.with_name("pythonw.exe")
+        if windowless.is_file():
+            python = windowless
+    return [str(python), "-m", "stt"]
 
 
 def _exec(argv: list[str]) -> str:
@@ -155,8 +163,10 @@ def install(
     argv: list[str] | None = None,
     refresh: bool = True,
 ) -> list[str]:
+    if sys.platform == "win32":
+        return windows.install(argv or launcher(), enable=enable, env=env)
     if sys.platform != "linux":
-        raise AppError("'stt install' supports Linux only for now (Windows is milestone 2).")
+        raise AppError("'stt install' supports Linux and Windows only.")
     loc = locations(env)
     argv = argv or launcher()
     report = []
@@ -201,6 +211,8 @@ def refresh_menu_cache() -> str:
 
 
 def uninstall(env: dict[str, str] | None = None, disable: bool = True) -> list[str]:
+    if sys.platform == "win32":
+        return windows.uninstall(stop=disable, env=env)
     report = []
     if disable and sys.platform == "linux":
         try:

@@ -15,6 +15,14 @@ STT's local model (NVIDIA Nemotron Labs Unified ASR 0.6B, our INT8 export, relea
 | Published | release `runtime-sherpa-onnx-2.0.3-p2` in `bigbatmanorg/stt-models`, SHA-256 `717da528a11b868fd39d32049e31d7291f9523182ee712f96d66a3c5cb3b4c74`. Releases are never replaced; a new build gets the next `-pN` |
 | History | `-p1`: the same binaries tagged `linux_x86_64`, which managed neutralino builds refuse; superseded by `-p2` |
 
+Windows x64 (2026-12-05, `build_wheel.ps1`): same source and patches, MSVC 14.44 (VS 2022
+Build Tools), `/d1trimfile` instead of `-ffile-prefix-map`, built in `C:\sb`. Output
+`sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl`, 11,477,147 bytes, SHA-256
+`95143d5350781d409783c361b0bb37ed6aef888ea4d9a986c4e05b5b30cf7ec9`. **Not published yet**:
+`pyproject.toml` points at a local copy in `.work/wheels/` until it is released next to the
+Linux wheel. Verified on Windows 11 (i5-1245U): English clip recognized word for word in both
+modes; 8.2 s first call including load, 1.4 s warm.
+
 Build:
 
 ```bash

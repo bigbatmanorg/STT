@@ -1,6 +1,7 @@
 """Status window logic with fake window and components (the real window: GUI check)."""
 
 import contextlib
+import sys
 
 import pytest
 
@@ -171,6 +172,7 @@ class Ran:
 X = {"DISPLAY": ":1", "PATH": "/usr/bin:/bin"}
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="xrdb (X11)")
 def test_display_scale_from_xft_dpi():
     assert display_scale(X, run=Ran("Xft.antialias:\t1\nXft.dpi:\t144\n")) == 1.5
     assert display_scale(X, run=Ran("Xft.dpi:\t96\n")) == 1.0

@@ -242,3 +242,18 @@ uninstalls; the user's own installation keeps its settings and model after the I
 4. Lab test on Windows.
 
 Done when: the same end-to-end test passes on Windows 11.
+
+Work on branch `windows` (user decision 2026-12-05: nothing on `master` until finished).
+Changes made during implementation (with reasons):
+
+- Start at sign-in is a `HKCU\…\Run` value, not a Startup-folder file: no COM, no admin,
+  listed in Task Manager > Startup apps. `stt install` also writes a Start-menu shortcut.
+  Both run `pythonw.exe -m stt` (no console window); without a console the log goes to
+  `<log dir>\stt.log` and errors outside the service show in a message box.
+- Shortcut: Ctrl+Alt+D by default, changeable in Settings > Shortcut (user request
+  2026-12-05). Stored as `hotkey` in the settings file without a schema change (older
+  versions ignore it). New keys are registered before they are saved; when Windows refuses
+  them, the old keys stay.
+- Local model on Windows: `%LOCALAPPDATA%\<id>\models` (the data folder roams).
+- Runtime: own Windows build of the same patched sherpa-onnx (`build_wheel.ps1`), pinned
+  to a local file until published.

@@ -15,8 +15,8 @@ is pasted once, at the end. The local model (NVIDIA Nemotron Labs Unified ASR 0.
 English and Czech, CPU, licence OpenMDW-1.1) is downloaded from Settings: 0.64 GB
 download, 1.4 GB on disk, about 1 GB of memory while loaded.
 
-Linux (KDE Plasma, Wayland or X11) now; Windows is the next milestone
-([specs/SPEC.md](specs/SPEC.md)).
+Linux (KDE Plasma, Wayland or X11). Windows 11 runs from a source checkout on the `windows`
+branch (not released yet, see "Windows (preview)" below and [specs/SPEC.md](specs/SPEC.md)).
 
 ## Install (Linux)
 
@@ -73,6 +73,26 @@ delete those too to remove everything.
 The local speech runtime is our own build of sherpa-onnx
 ([packaging/sherpa-onnx](packaging/sherpa-onnx/README.md)), which is why STT needs
 Python 3.14 and glibc 2.39.
+
+## Windows (preview)
+
+Needs `git` and `uv`. Python 3.14 is fetched by uv. Until the Windows build of the
+speech runtime is published, build it once (Visual Studio 2022 Build Tools with the C++
+workload; about 10 minutes here) and copy it into the checkout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\sherpa-onnx\build_wheel.ps1
+New-Item -ItemType Directory -Force .work\wheels; Copy-Item C:\sb\wheels\*.whl .work\wheels\
+uv sync
+uv run stt              # tray icon; Settings opens until it is set up
+uv run stt install      # optional: start at sign-in + Start menu entry
+```
+
+The shortcut is Ctrl+Alt+D; choose another one in Settings > Shortcut. The model is stored
+in `%LOCALAPPDATA%\io.github.bigbatmanorg.stt\models`, settings in
+`%APPDATA%\io.github.bigbatmanorg.stt\config`, the log (when started without a console)
+in `%LOCALAPPDATA%\io.github.bigbatmanorg.stt\log\stt.log`. Paste does not reach programs
+running as administrator (a Windows rule); the text is still on the clipboard.
 
 ## Set up
 
