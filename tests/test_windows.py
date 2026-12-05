@@ -350,12 +350,16 @@ def test_install_without_enable_writes_only_the_start_menu_link(tmp_path, run_ke
 def test_windowless_means_pythonw_or_no_stderr(monkeypatch):
     from stt import app
 
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(app, "Path", __import__("pathlib").PureWindowsPath)
     monkeypatch.setattr(sys, "executable", r"C:\b\python\python.exe")
     assert not app.windowless()
     # `stt install` starts pythonw.exe with its output on NUL: still no console to read.
     monkeypatch.setattr(sys, "executable", r"C:\b\python\pythonw.exe")
     assert app.windowless()
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    assert not app.windowless()
     monkeypatch.setattr(sys, "stderr", None)
     assert app.windowless()
 

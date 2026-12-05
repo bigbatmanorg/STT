@@ -662,7 +662,9 @@ def exit_status(code: int | None, stop_requested: bool) -> int:
 def windowless() -> bool:
     """Started without a console to read: pythonw.exe (Start menu, sign-in, ``stt install``,
     which also points its output at NUL) or no stderr at all."""
-    return sys.stderr is None or Path(sys.executable).name.lower() == "pythonw.exe"
+    if sys.stderr is None:
+        return True
+    return sys.platform == "win32" and Path(sys.executable).name.lower() == "pythonw.exe"
 
 
 def notify_outside(message: str) -> None:
