@@ -34,6 +34,7 @@ uv run neutralino build                   # portable build in dist/stt
 packaging/requirements.sh --wheelhouse .work/wheelhouse   # requirements.txt + all wheels
 uv run neutralino build --mode managed --wheelhouse .work/wheelhouse   # installer
 uv run pytest                             # tests (needs dbus-daemon for test_portal.py)
+packaging/bundle.sh                       # release bundle: dist/stt-linux-x86_64.tar.gz + SHA256SUMS
 STT_TEST_MODEL_ROOT=<models dir> STT_TEST_CLIP=<speech.wav> uv run pytest tests/test_local.py  # real model
 uv run ruff format stt tests app.py && uv run ruff check stt tests app.py
 ```
@@ -72,7 +73,8 @@ out on purpose: it is for maintaining the toolkit itself.
 
 ## Rules for this project
 
-- The version is in both `pyproject.toml` and `app.toml`: change both together.
+- ID, name and version are in `stt/__init__.py`, `app.toml` and (version) `pyproject.toml`:
+  change them together (`tests/test_metadata.py` checks).
 - `requires-python` (`>=3.14,<3.15`: our sherpa-onnx wheel is cp314) matches `[package].python`
   in `app.toml`; change both together.
 - The UI uses `profile="custom"`: `restricted` plus exactly `os.setTray`,
@@ -130,3 +132,11 @@ out on purpose: it is for maintaining the toolkit itself.
   with the `linux_x86_64` tag managed builds refuse. Python pinned to 3.14 (user decision).
 - 2026-12-05: Real-time status window is a separate fixed size (no `window.setSize`
   route); changing the mode replaces the window after the dictation.
+- 2026-12-05: Release 0.1.0 (Milestone 1c). Public repo, MIT. History replaced by one
+  commit with the GitHub noreply address (user decision; the user ran the force-push);
+  the repo's git config uses that address. App ID `io.github.bigbatmanorg.stt` (was
+  `org.example.stt`; folders moved on start by `stt/legacy.py`). Three ways to install:
+  `install.sh` (curl | sh), the release bundle (own standalone CPython 3.14: the managed
+  neutralino installer needs a system 3.14, missing on Debian 13 / Ubuntu 24.04), `uv tool
+  install git+…@vX`. Release = `packaging/bundle.sh` + `gh release create vX
+  dist/stt-linux-x86_64.tar.gz dist/SHA256SUMS`; no CI.

@@ -195,3 +195,29 @@ button already hides the window to the tray (`windowClose` → hide, `exitProces
 false); a line under the status says so. GUI check: `WM_DELETE_WINDOW` sent to the window
 (what the close button sends) hid it, the service stayed up, `stt settings` showed it again.
 Alt+F4 sent with xdotool did not reach the nested KWin, so the key itself is not verified.
+
+## 2026-12-05 — Milestone 1c: Linux release 0.1.0 (released)
+
+Release `v0.1.0`: https://github.com/bigbatmanorg/STT/releases/tag/v0.1.0 (bundle 76,164,407
+bytes, SHA-256 `efab0b3f…e8b1`); repository public.
+
+| Done when | Evidence |
+| --- | --- |
+| Way 1, `install.sh` | Lab VM (Debian 13, Python 3.13 only, throwaway user with its own systemd user manager and Xvfb): without a terminal it stops with the `apt-get` command; with one, "y" installed the missing `libayatana-appindicator3-1`, then STT; service active from the bundle. After publishing: the real one-liner from raw.githubusercontent.com installed the release asset |
+| Way 2, bundle | Unpacked to `~/apps`, `./stt install`: service, menu entries point into the folder |
+| Way 3, `uv tool` | From a git copy before publishing and from `git+https://github.com/bigbatmanorg/STT@v0.1.0` after: uv fetched CPython 3.14, `stt install` downloaded the runtime |
+| Starts, Settings, Test with the local model | Screenshots read for each way: model downloaded from Settings (52 s), Save, Test in normal and real-time mode; a real English clip recognized in both modes with the bundle's and the uv tool's Python |
+| Uninstall | `stt uninstall` left no unit or menu entry in each way |
+| User's installation keeps settings and model | `stt install` on the user's machine removed the old entries; on start the config (byte-identical), data (model) and cache folders were moved |
+
+Problems found in the lab and fixed: the first bundle contained the project's venv (a
+`python` link into the build machine's home) because `uv python find` returns the project
+venv; bytecode, console scripts, `direct_url.json`, uv's sysconfig and tar owners recorded
+build-machine paths or names. `bundle.sh` now takes the standalone Python by folder name
+and fails on links leaving the bundle, a venv, or any file containing the build folder or
+`$HOME`. `install.sh` tried to read from an unopenable `/dev/tty`.
+
+Not verified: Ubuntu, Fedora and other distributions (only Debian 13); non-apt systems get
+a list of libraries, not an install. The user must press "Set up shortcut" once again
+(the desktop keeps the binding per app ID). Lab side effect: `libayatana-appindicator3-1`
+and four small dependencies stay installed on the shared Linux lab VM.
