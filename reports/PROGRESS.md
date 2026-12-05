@@ -276,7 +276,7 @@ the real hook installs and uninstalls. Not verified: a physical Win+H press (syn
 input is injected and ignored by design: user test); keys pressed while an
 administrator window has focus.
 
-## 2026-12-05 — Release 0.2.0 (Linux + Windows): Windows part done, Linux part blocked
+## 2026-12-05 — Release 0.2.0 (Linux + Windows): published
 
 User tested the Windows build and asked for the merge and a release. `windows` was
 fast-forwarded into `master` (one codebase: platform code is chosen at run time).
@@ -292,8 +292,16 @@ Found and fixed: started by `stt install`, STT logged into NUL (output redirecte
 stderr existed); now any `pythonw.exe` start logs to the file. uv on this machine fails
 on its `3.14` link after installing Python; the bundle script checks the folder instead.
 
-Blocked: the Linux bundle and a Linux test run of the shared code changes. No WSL here,
-and the lab hosts refuse this machine's SSH key. Not published yet: `install.sh` takes the
-Linux bundle from the latest release, so a release without it would break Linux installs.
-Not verified: a Windows machine without Visual Studio (inspection only); the real
-download path of `install.ps1` (only a local folder).
+Linux part, done on the user's Debian 13 / KDE machine (SSH access given by the user), in a
+separate clone at `6b7093c` (the live checkout and running service were not touched):
+
+| Item | Evidence |
+| --- | --- |
+| Linux tests | `uv run pytest` with the real model and clip: 182 passed, 10 skipped (all Windows-only). They found a bug: `windowless()` split a Windows path on Linux. Fixed in `6b7093c`. |
+| Linux bundle (`packaging/bundle.sh`) | `stt-linux-x86_64.tar.gz`, 73 MB, SHA-256 `0069cf23…35c9`; unpacked into a temporary folder: `stt --version` 0.2.0, `sherpa_onnx`, `stt.app` and `sounddevice` import from the bundle, no file names the home folder |
+| Windows bundle rebuilt at `6b7093c` | `stt-windows-x86_64.zip`, SHA-256 `2abcf58a…bc99`; unzipped: started by `pythonw.exe` → `windowless()` is true, imports work, `stt.cmd --version` 0.2.0 |
+| Release `v0.2.0` (tag at `6b7093c`, latest) | Both bundles + `SHA256SUMS`; downloaded again through `releases/latest/download`: `sha256sum -c` OK for both |
+
+Not verified: a Windows machine without Visual Studio (inspection only); `install.ps1` from
+the real download URL (the assets it fetches were checked, the script ran only from a local
+folder); installing the Linux bundle with `install.sh` (bundle unpacked and imported only).

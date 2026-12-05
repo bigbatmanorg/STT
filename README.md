@@ -46,7 +46,7 @@ stt-*-linux-x86_64/stt install
 **3. uv tool** ([uv](https://docs.astral.sh/uv/) installs the Python 3.14 STT needs):
 
 ```bash
-uv tool install git+https://github.com/bigbatmanorg/STT@v0.1.0
+uv tool install git+https://github.com/bigbatmanorg/STT@v0.2.0
 stt install
 ```
 
