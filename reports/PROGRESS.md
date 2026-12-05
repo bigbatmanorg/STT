@@ -1,0 +1,197 @@
+# Progress
+
+## 2026-12-05 — Milestone 1 (Linux), code complete, waiting for the user's end-to-end test
+
+Status: code written and verified on Xvfb with a fake server; **not yet verified on the
+real KDE Wayland desktop with a real endpoint** (user test pending).
+
+### Done
+
+| Spec item | Evidence |
+| --- | --- |
+| Config, recorder, transcription client, controller, command channel | 51 unit/integration tests pass (`uv run pytest`) |
+| Transcription request format | Test against a real local HTTP server: path, Bearer key, `model`, `language`, `response_format`, WAV file |
+| Wayland paste (RemoteDesktop portal) | `tests/test_portal.py`: fake portal on a private `dbus-daemon`; register, consent, restore token, key codes, denial |
+| Microphone | Real device: 16 kHz mono negotiated; first audio arrives 0.51 s after open (measured twice) |
+| Settings window | Xvfb screenshots: first run, required-field error, unreachable-server error, saved (file 0600), Test connection OK |
+| Close hides, `stt settings` reopens, second `stt` opens Settings, `stt quit` exits cleanly and removes the socket | Xvfb run |
+| Dictation via `stt toggle` ×2 | Xvfb (X11): real mic → fake server → `xsel` clipboard → `xdotool` Ctrl+V landed in a focused input field |
+| `stt install` files | Test in a temporary HOME (entries, unit, quoting); `systemctl` path not run |
+
+### Design changes
+
+- Tray shows gray "starting" until the first audio block, then red: the measured 0.5 s
+  device wake-up would otherwise cut off the first word.
+- Tray is created after a show/hide of the window: `os.setTray` crashed GTK on a never-shown
+  window (runtime 6.11.0, reproduced on Xvfb).
+
+### Not verified
+
+- Real KDE Plasma Wayland: tray icon and menu, notifications, portal consent dialog and
+  paste, `wl-copy`, the brief window flash at start-up.
+- `stt install` with `systemctl --user enable --now` and start at login.
+- Managed build (`neutralino build --mode managed`) with the new `requirements.txt`.
+- Real OpenAI-compatible endpoint.
+- Windows (milestone 2).
+
+### Next
+
+User end-to-end test (README "Set up"), then fix findings; then milestone 2 (Windows).
+
+## 2026-12-05 — fixes after the user's first test
+
+User test result: endpoint, recording, transcription and clipboard worked. Problems:
+no way to bind the shortcut (entry missing in KDE), not one-click, empty tray icon,
+paste went to the wrong window (user stopped from the tray menu, not a shortcut).
+
+| Problem | Cause | Fix | Evidence |
+| --- | --- | --- | --- |
+| Empty tray icon | Runtime prefixes the icon path with its app dir (`/tmp/neutralino-py-…/home/…`) | Icons written to the runtime root, passed as `/icons/…` | Live session: SNI `IconName` = existing file |
+| Shortcut not one-click | Command binding in KDE settings | GlobalShortcuts portal + "Set up shortcut" button | Fake-portal tests; live session: portal session up, "not set up yet" |
+| Entry missing in KDE picker | KDE cache not rebuilt | `stt install` runs `kbuildsycoca6` | Live cache contains both entries |
+| Paste may combine with held keys | Paste sent while Ctrl+Alt still held | Wait for the portal's key release (max 2 s) | Controller and fake-portal tests |
+
+Also fixed: misleading "desktop does not know this app" when no portal runs (GUI check);
+test D-Bus auto-started the real portal (six orphan processes from my runs, stopped by PID;
+no change found in `kglobalshortcutsrc`).
+
+Tests: 56 passed. Not verified: the KDE shortcut dialog, a real shortcut press, paste
+target with the shortcut, the visible tray icon (user check).
+
+## 2026-12-05 — paste never sent: `wl-copy` timeout
+
+User test result: shortcut and recording work; text was not pasted, notification
+"'wl-copy' did not finish within 5 s". The journal showed this on every dictation.
+
+| Problem | Cause | Fix | Evidence |
+| --- | --- | --- | --- |
+| Copy failed, so paste was never sent | `wl-copy` forks a background owner that inherited the stderr pipe; `subprocess.run` waited for EOF until the timeout | stderr to a temporary file, stdout to `/dev/null` (as in the old dictation4me-lite project) | New test with a forking helper: failed before, passes after. Private headless KWin with real `wl-copy`: old way 5.01 s timeout, new 0.00 s, `wl-paste` read-back matches |
+| Target may read the old clipboard | Paste sent right after the owner changes | 0.12 s settle before the paste keys (value from the old project) | Code review only |
+
+Tests: 57 passed, ruff clean. Service reinstalled and running (shortcut Meta+L).
+Not verified: paste into the focused window on the real desktop (user check).
+
+## 2026-12-05 — status window while recording and transcribing
+
+User result: paste works after the `wl-copy` fix. Request: a small on-screen window
+during recording and transcribing with an equalizer animation (idea from the old
+dictation4me-lite overlay; no live text).
+
+Phase zero (private nested KWin 6 with XWayland, a KWrite window focused, KWin script
+reading `workspace.activeWindow`):
+
+| Variant | Shown each time | Takes focus | Focus back after hide |
+| --- | --- | --- | --- |
+| Neutralino window, native Wayland | first show only (later shows: no window mapped) | first show | yes |
+| Neutralino window, XWayland | yes (5 of 5) | yes, while shown | yes, ~0.02 s |
+
+The old project avoided focus with Qt's no-focus flags on XWayland; the Neutralino
+runtime has no such option. Design: XWayland window, hidden before the paste.
+
+| Item | Evidence |
+| --- | --- |
+| Level meter from real audio (RMS, −60..0 dBFS per block) | `tests/test_recorder.py` (2 new) |
+| `DELIVERING` reported after transcription, before copy and paste | `tests/test_controller.py` (2 new, sequence test updated) |
+| Window logic: one show per dictation, phases, reset, errors logged | `tests/test_overlay.py` (9) |
+| Real window: starting, recording, transcribing, second dictation | Nested KWin: 300×56 each time, screenshots read; focus back to KWrite after hide in 0.02 s |
+| Whole service with XWayland | Nested KWin, throwaway profile: settings and status windows created, `stt quit` stops it |
+
+Tests: 70 passed, ruff clean.
+
+Found, not fixed (before this change too): `stt quit` / tray Quit ends the process with
+exit code 143; the unit has `Restart=on-failure`, so systemd likely restarts it.
+
+Not verified: the real desktop (fractional scaling, where the window appears, a real
+dictation with the window), the real microphone meter; the window position is the
+screen centre (positioning needs further native routes).
+
+## 2026-12-05 — status window cropped at 150 % scaling; Quit undone by systemd
+
+User screenshot: the status window content was cut off, with a scrollbar. The display
+runs at scale 1.5; XWayland apps get `Xft.dpi: 144`.
+
+| Problem | Cause | Fix | Evidence |
+| --- | --- | --- | --- |
+| Status window cropped | Window size in X pixels; WebKit zooms text by Xft.dpi and the page container's rem padding pushed the content down | Window size × `Xft.dpi/96` (`xrdb -query`); content fixed to the window edges, all sizes in `vh`, font divided by the scale | Nested KWin with `Xft.dpi: 144`: 450×84, screenshots of all phases read; at 96 dpi 300×56, same layout |
+| Settings window 200×200 (since the XWayland switch, last commit) | A window created hidden on X11 kept only the minimum size hint (runtime 6.11.0) | Size × scale and min size = size | Nested KWin, 144 dpi: 900×1080, screenshot read |
+| Quit restarted by systemd | Runtime stopped with SIGTERM reports 143; unit has `Restart=on-failure` | A requested stop (tray, `stt quit`, SIGTERM) exits 0 | `tests/test_app.py`; nested KWin: `stt quit` → exit 0; real unit: see below |
+
+Tests: 75 passed, ruff clean.
+
+## 2026-12-05 — Milestone 1b: real-time and local recognition (code complete, user test pending)
+
+Status: all four modes written and verified here (tests, real model, nested KWin GUI
+check); **not yet verified by the user on the real desktop with a microphone** (SPEC
+task 7). Remote real-time was verified against the lab gateway in phase zero only, not
+through the finished app.
+
+### Done
+
+| Spec item | Evidence |
+| --- | --- |
+| Phase zero (a): model package | Release asset downloaded, SHA-256 matched, unpacked with `zstandard` (1 GiB window, ~1 GB RSS, 5 s); all 8 files match `model.json` |
+| Phase zero (a): runtime | PyPI sherpa-onnx 2.0.3 fails (`Missing Input: prompt_index`). Own wheel (D5): offline RTF 0.13–0.21 (en, cs clips), load 1.5–3 s, ~1 GB RSS; streaming paced in real time: first words 1.8–2.9 s, final text 0.30–0.62 s after stop (idle machine) |
+| Phase zero (b): lab real-time | One session with a speech clip: first delta 1.3 s, final 0.65 s after stop; sanitized transcript → `tests/fixtures/realtime_transcription_session.json` |
+| Config schema 2 + migration | `tests/test_config.py` (12) |
+| Model manager (resume, cancel, verify, refuse bad packages) | `tests/test_models.py` (16, local Range server); real archive installed through it in 7.3 s |
+| Recorder block feed | `tests/test_recorder.py` (13): every block delivered before `stop()` returns, 44.1 kHz stereo → 16 kHz mono |
+| Remote real-time client | `tests/test_realtime.py` (10, local websockets server replaying the fixture): order of messages, all audio bytes, batching, both event-name sets, error event, 401, unreachable, no final text, backlog limit, cancel |
+| Local engine | `tests/test_local.py` (8 with a fake sherpa + 1 with the real model in both modes) |
+| Controller real-time + D1 | `tests/test_controller.py` (23): live text, failure while recording stops and reports only, failure at the end reported once, mic failure / too short cancel the session, mode fixed per dictation |
+| Engines, download job, Test in four modes | `tests/test_engines.py` (11); Settings page built in every model state (`tests/test_app.py`) |
+| GUI check (nested KWin, real service, throwaway profile) | Screenshots read: remote, local (missing / partial / downloading 42 % / cancelled / removed / installed), source switch + Save keeps the server fields, Test in all four modes (remote: clear DNS errors; local: real model, both modes) |
+| Live status window | Real `Overlay` + real local streaming: compact 300×56 → live 440×100 at 96 dpi, 450×84 → 660×150 at 144 dpi; "Speak now…", words replace the meter, tail of long text, back to compact |
+| Download from GitHub | In the real service: Resume from a 200 MB partial with a Range request (31 % → 42 %), Cancel kept 0.3 GB, Remove deleted it |
+| Managed build | `packaging/requirements.sh --wheelhouse`, `neutralino build --mode managed`: 8 wheels; installed into a throwaway HOME with CPython 3.14; the installed venv transcribed a clip with the real model |
+
+Tests: 150 passed, 0 skipped (real-model test enabled), ruff clean.
+
+### Problems found and fixed
+
+| Problem | Fix |
+| --- | --- |
+| Old recipe turned TTS off; the 2.0.3 Python package imports TTS symbols unconditionally | TTS and diarization stay on |
+| Wheel contained the build machine's paths (`__FILE__`, `.pc` file) | `-ffile-prefix-map`, build in a neutral directory (`SHERPA_BUILD_DIR`) |
+| `linux_x86_64` tag refused by managed builds | `retag_wheel.sh` sets the tag auditwheel finds consistent (`manylinux_2_39`); published as `-p2` |
+| Timeout reported as "closed connection" (reader saw the close first) | Record the timeout before closing; same for cancel (no error reported) |
+| Button binding to a property that does not exist | Fixed; unit test now builds the whole Settings page in every model state |
+| Status said "Ready" with the local model missing | Readiness includes the model; Settings stays open at start then |
+
+### Not verified
+
+- The user's end-to-end test of the four modes with a real microphone on KDE (task 7),
+  including the real-time words while speaking and paste into two apps.
+- Remote real-time through the finished app against a real server (only the phase-zero
+  probe and the fake server).
+- A complete 642 MB download from Settings (resume, cancel and remove were run; the full
+  install path ran on the real archive from a local file).
+- A corrupted download in the real app (covered by `tests/test_models.py`).
+- Other machines: the wheel needs glibc ≥ 2.39; Windows has no wheel yet (Milestone 2).
+
+## 2026-12-05 — Settings window: tabs, compact, mode in use
+
+After the user's test (all four modes work): the window was too tall (the shortcut needed
+scrolling) and it was not clear which source was in use.
+
+- Two tabs: **Recognition** and **Shortcut**. Window 560×640 (was 600×720), times the
+  display scale; smaller inputs, two fields per row.
+- Badge at the top: "In use: Remote server / Local model [· real-time]", from the saved
+  settings; green when ready, yellow when not set up (e.g. model not downloaded).
+- Only the chosen source's panel is shown (bordered). Changing source or real-time shows
+  "Not in use yet: press Save to switch." until Save.
+
+Evidence: 150 passed, 1 skipped (real-model test, needs `STT_TEST_MODEL_ROOT`), ruff
+clean; new `test_mode_label_names_the_saved_mode`; the page-build test covers the new
+tree. GUI check (nested KWin, real service, throwaway profile), screenshots read: 144 dpi
+remote, local missing, local installed, switch to local + real-time (note shown), Save
+(badge "Local model · real-time", note gone, config written), Shortcut tab without
+scrolling; 96 dpi remote, partial download + note (tallest case) and Save (yellow badge,
+result line visible).
+
+Not verified: the user's own look at the window on their desktop and scale.
+
+Follow-up (same day): the "Hide window" button was unclear; removed. The title-bar close
+button already hides the window to the tray (`windowClose` → hide, `exitProcessOnClose`
+false); a line under the status says so. GUI check: `WM_DELETE_WINDOW` sent to the window
+(what the close button sends) hid it, the service stayed up, `stt settings` showed it again.
+Alt+F4 sent with xdotool did not reach the nested KWin, so the key itself is not verified.

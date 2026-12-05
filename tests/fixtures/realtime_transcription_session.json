@@ -1,0 +1,75 @@
+{
+ "_source": "Shape of a real session with the lab gateway (vLLM realtime ASR behind LiteLLM), 2026-12-05; ids and text replaced.",
+ "session_created": {
+  "type": "session.created",
+  "session": {
+   "id": "sess_test",
+   "object": "realtime.transcription_session",
+   "type": "transcription",
+   "audio": {
+    "input": {
+     "format": {
+      "type": "audio/pcm",
+      "rate": 16000
+     },
+     "transcription": {
+      "model": "asr-realtime"
+     },
+     "turn_detection": null,
+     "noise_reduction": null
+    }
+   }
+  },
+  "event_id": "event_created"
+ },
+ "session_updated_type": "session.updated",
+ "session_updated_keys": [
+  "event_id",
+  "session",
+  "type"
+ ],
+ "deltas": [
+  {
+   "type": "conversation.item.input_audio_transcription.delta",
+   "item_id": "item_test",
+   "content_index": 0,
+   "delta": " Testing",
+   "event_id": "event_d0"
+  },
+  {
+   "type": "conversation.item.input_audio_transcription.delta",
+   "item_id": "item_test",
+   "content_index": 0,
+   "delta": " one,",
+   "event_id": "event_d1"
+  },
+  {
+   "type": "conversation.item.input_audio_transcription.delta",
+   "item_id": "item_test",
+   "content_index": 0,
+   "delta": " two,",
+   "event_id": "event_d2"
+  },
+  {
+   "type": "conversation.item.input_audio_transcription.delta",
+   "item_id": "item_test",
+   "content_index": 0,
+   "delta": " three",
+   "event_id": "event_d3"
+  },
+  {
+   "type": "conversation.item.input_audio_transcription.delta",
+   "item_id": "item_test",
+   "content_index": 0,
+   "delta": ".",
+   "event_id": "event_d4"
+  }
+ ],
+ "completed": {
+  "type": "conversation.item.input_audio_transcription.completed",
+  "item_id": "item_test",
+  "content_index": 0,
+  "transcript": " Testing one, two, three.",
+  "event_id": "event_done"
+ }
+}

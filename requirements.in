@@ -1,0 +1,6 @@
+sounddevice
+dbus-fast
+sherpa-onnx @ https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl#sha256=717da528a11b868fd39d32049e31d7291f9523182ee712f96d66a3c5cb3b4c74
+numpy>=1.26
+zstandard>=0.23
+websockets>=15

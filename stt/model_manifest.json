@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "model_id": "nemotron-unified-asr-0.6b-int8-023ce907-r1",
+  "display_name": "NVIDIA Nemotron Labs Unified ASR 0.6B (INT8, CPU)",
+  "license": "OpenMDW-1.1",
+  "url": "https://github.com/bigbatmanorg/stt-models/releases/download/model-nemotron-r1/nemotron-unified-asr-0.6b-int8-023ce907-r1.tar.zst",
+  "archive_size": 641663726,
+  "archive_sha256": "a0af333877c8763f4cefb69df00229584cd42fb7cabc7531549c43137e9e3d97",
+  "top_dir": "nemotron-unified-asr-0.6b-int8-023ce907-r1",
+  "offline_encoder": "offline/encoder.int8.onnx",
+  "streaming_encoder": "streaming/encoder.int8.onnx",
+  "decoder": "decoder.onnx",
+  "joiner": "joiner.onnx",
+  "tokens": "tokens.txt",
+  "languages": {
+    "auto": "Automatic",
+    "en": "English",
+    "cs": "Czech"
+  },
+  "files": {
+    "offline/encoder.int8.onnx": {
+      "size": 675322925,
+      "sha256": "4206073e9188675c3bc3214d1ec15b4bd67bfa916dadf28ed21bd15eb2070303"
+    },
+    "streaming/encoder.int8.onnx": {
+      "size": 675328677,
+      "sha256": "15735a76b7efcac8be6948b9fe29c48c737711d2decf17742a12b68395e6bec9"
+    },
+    "decoder.onnx": {
+      "size": 36745480,
+      "sha256": "80fb8013acf21adf9c97e198de16a1d0bb38b6af8980d39bad7c232235971b57"
+    },
+    "joiner.onnx": {
+      "size": 14768802,
+      "sha256": "5d6fa60b849665369d22cd2d26d6a014dd4e478bcbd74639af34caead242e6aa"
+    },
+    "tokens.txt": {
+      "size": 42928,
+      "sha256": "94139a0b2134fd40664ca72260026fa8a073336bb2f062239c8ecde2c8031763"
+    },
+    "LICENSE.md": {
+      "size": 2845,
+      "sha256": "222d7f77ca2f2c26bf45156776b6d70207a9f963b3d9ff43e659684c1ddd4895"
+    },
+    "MODEL_CARD.md": {
+      "size": 65146,
+      "sha256": "d02e62476e0ef2e146f02b99def75c90ba3db6801873d91c72837a799a03b3d2"
+    },
+    "model.json": {
+      "size": 1957,
+      "sha256": "341c21edbdd1738f3194cf62c9ed286e032105d51d6581036076be39fa057204"
+    }
+  }
+}

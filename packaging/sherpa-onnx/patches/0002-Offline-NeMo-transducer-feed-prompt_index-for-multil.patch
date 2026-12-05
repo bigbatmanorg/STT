@@ -1,0 +1,159 @@
+From e86b46846d5720be3ca2e19c10bd710c35b06300 Mon Sep 17 00:00:00 2001
+From: qualification <qual@localhost>
+Date: Fri, 4 Dec 2026 01:41:59 +0100
+Subject: [PATCH 2/2] Offline NeMo transducer: feed prompt_index for
+ multilingual unified encoders (qualification patch)
+
+---
+ .../offline-recognizer-transducer-nemo-impl.h |  7 ++-
+ .../csrc/offline-transducer-nemo-model.cc     | 56 +++++++++++++++++--
+ .../csrc/offline-transducer-nemo-model.h      | 10 +++-
+ 3 files changed, 64 insertions(+), 9 deletions(-)
+
+diff --git a/sherpa-onnx/csrc/offline-recognizer-transducer-nemo-impl.h b/sherpa-onnx/csrc/offline-recognizer-transducer-nemo-impl.h
+index a2f3a873..895557e7 100644
+--- a/sherpa-onnx/csrc/offline-recognizer-transducer-nemo-impl.h
++++ b/sherpa-onnx/csrc/offline-recognizer-transducer-nemo-impl.h
+@@ -197,7 +197,12 @@ class OfflineRecognizerTransducerNeMoImpl : public OfflineRecognizerImpl {
+ 
+     Ort::Value x = PadSequence(model_->Allocator(), features_pointer, 0);
+ 
+-    auto t = model_->RunEncoder(std::move(x), std::move(x_length));
++    std::vector<int64_t> prompt_ids(n);
++    for (int32_t i = 0; i != n; ++i) {
++      prompt_ids[i] = model_->GetLanguagePromptId(ss[i]->GetOption("language"));
++    }
++
++    auto t = model_->RunEncoder(std::move(x), std::move(x_length), prompt_ids);
+     // t[0] encoder_out, float tensor, (batch_size, dim, T)
+     // t[1] encoder_out_length, int64 tensor, (batch_size,)
+ 
+diff --git a/sherpa-onnx/csrc/offline-transducer-nemo-model.cc b/sherpa-onnx/csrc/offline-transducer-nemo-model.cc
+index 027ee341..a735d8ac 100644
+--- a/sherpa-onnx/csrc/offline-transducer-nemo-model.cc
++++ b/sherpa-onnx/csrc/offline-transducer-nemo-model.cc
+@@ -21,6 +21,7 @@
+ 
+ #include "sherpa-onnx/csrc/file-utils.h"
+ #include "sherpa-onnx/csrc/macros.h"
++#include "sherpa-onnx/csrc/nemo-language-prompt.h"
+ #include "sherpa-onnx/csrc/offline-transducer-decoder.h"
+ #include "sherpa-onnx/csrc/onnx-utils.h"
+ #include "sherpa-onnx/csrc/session.h"
+@@ -74,13 +75,31 @@ class OfflineTransducerNeMoModel::Impl {
+     }
+   }
+ 
+-  std::vector<Ort::Value> RunEncoder(Ort::Value features,
+-                                     Ort::Value features_length) {
++  std::vector<Ort::Value> RunEncoder(
++      Ort::Value features, Ort::Value features_length,
++      const std::vector<int64_t> &prompt_ids) {
+     // (B, T, C) -> (B, C, T)
+     features = Transpose12(allocator_, &features);
+ 
+-    std::array<Ort::Value, 2> encoder_inputs = {std::move(features),
+-                                                std::move(features_length)};
++    std::vector<Ort::Value> encoder_inputs;
++    encoder_inputs.push_back(std::move(features));
++    encoder_inputs.push_back(std::move(features_length));
++    if (is_multilingual_) {
++      int64_t batch_size =
++          encoder_inputs[0].GetTensorTypeAndShapeInfo().GetShape()[0];
++      if (static_cast<int64_t>(prompt_ids.size()) != batch_size) {
++        SHERPA_ONNX_LOGE("Expected %d prompt ids, given %d",
++                         static_cast<int32_t>(batch_size),
++                         static_cast<int32_t>(prompt_ids.size()));
++        SHERPA_ONNX_EXIT(-1);
++      }
++      std::array<int64_t, 1> shape{batch_size};
++      auto prompt = Ort::Value::CreateTensor<int64_t>(allocator_, shape.data(),
++                                                      shape.size());
++      std::copy(prompt_ids.begin(), prompt_ids.end(),
++                prompt.GetTensorMutableData<int64_t>());
++      encoder_inputs.push_back(std::move(prompt));
++    }
+ 
+     auto encoder_out = encoder_sess_->Run(
+         {}, encoder_input_names_ptr_.data(), encoder_inputs.data(),
+@@ -169,6 +188,11 @@ class OfflineTransducerNeMoModel::Impl {
+ 
+   int32_t FeatureDim() const { return feat_dim_; }
+ 
++  int64_t GetLanguagePromptId(const std::string &language) const {
++    return is_multilingual_ ? language_prompt_.GetId(language, true)
++                            : language_prompt_.DefaultId();
++  }
++
+  private:
+   void InitEncoder(void *model_data, size_t model_data_length) {
+     if (model_data) {
+@@ -189,6 +213,16 @@ class OfflineTransducerNeMoModel::Impl {
+ 
+     // get meta data
+     Ort::ModelMetadata meta_data = encoder_sess_->GetModelMetadata();
++
++    // Multilingual unified exports (e.g. nemotron-labs-unified-asr-0.6b)
++    // take an int64 prompt_index input, as in the streaming unified model.
++    is_multilingual_ =
++        std::find(encoder_input_names_.begin(), encoder_input_names_.end(),
++                  "prompt_index") != encoder_input_names_.end();
++    if (is_multilingual_) {
++      Ort::AllocatorWithDefaultOptions prompt_allocator;
++      language_prompt_.Init(meta_data, prompt_allocator, true);
++    }
+     if (config_.debug) {
+       std::ostringstream os;
+       os << "---encoder---\n";
+@@ -295,6 +329,9 @@ class OfflineTransducerNeMoModel::Impl {
+   std::vector<std::string> encoder_input_names_;
+   std::vector<const char *> encoder_input_names_ptr_;
+ 
++  bool is_multilingual_ = false;
++  NemoLanguagePrompt language_prompt_;
++
+   std::vector<std::string> encoder_output_names_;
+   std::vector<const char *> encoder_output_names_ptr_;
+ 
+@@ -336,8 +373,15 @@ OfflineTransducerNeMoModel::OfflineTransducerNeMoModel(
+ OfflineTransducerNeMoModel::~OfflineTransducerNeMoModel() = default;
+ 
+ std::vector<Ort::Value> OfflineTransducerNeMoModel::RunEncoder(
+-    Ort::Value features, Ort::Value features_length) const {
+-  return impl_->RunEncoder(std::move(features), std::move(features_length));
++    Ort::Value features, Ort::Value features_length,
++    const std::vector<int64_t> &prompt_ids) const {
++  return impl_->RunEncoder(std::move(features), std::move(features_length),
++                           prompt_ids);
++}
++
++int64_t OfflineTransducerNeMoModel::GetLanguagePromptId(
++    const std::string &language) const {
++  return impl_->GetLanguagePromptId(language);
+ }
+ 
+ std::pair<Ort::Value, std::vector<Ort::Value>>
+diff --git a/sherpa-onnx/csrc/offline-transducer-nemo-model.h b/sherpa-onnx/csrc/offline-transducer-nemo-model.h
+index a4912cf5..14ae9c61 100644
+--- a/sherpa-onnx/csrc/offline-transducer-nemo-model.h
++++ b/sherpa-onnx/csrc/offline-transducer-nemo-model.h
+@@ -38,8 +38,14 @@ class OfflineTransducerNeMoModel {
+    *  - encoder_out_length: A 1-D tensor of shape (N,) containing number
+    *                        of frames in `encoder_out` before padding.
+    */
+-  std::vector<Ort::Value> RunEncoder(Ort::Value features,
+-                                     Ort::Value features_length) const;
++  std::vector<Ort::Value> RunEncoder(
++      Ort::Value features, Ort::Value features_length,
++      const std::vector<int64_t> &prompt_ids = {}) const;
++
++  /** Map a per-stream "language" option to the encoder prompt index.
++   * Empty, "auto" and unknown values give the model's auto prompt.
++   */
++  int64_t GetLanguagePromptId(const std::string &language) const;
+ 
+   /** Run the decoder network.
+    *
+-- 
+2.47.3
+

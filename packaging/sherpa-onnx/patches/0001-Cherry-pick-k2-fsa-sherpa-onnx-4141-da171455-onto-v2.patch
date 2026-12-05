@@ -1,0 +1,1426 @@
+From c8c7e79f97590ce0fd0699fdc1e7dce2adb192b6 Mon Sep 17 00:00:00 2001
+From: qualification <qual@localhost>
+Date: Fri, 4 Dec 2026 01:41:21 +0100
+Subject: [PATCH 1/2] Cherry-pick k2-fsa/sherpa-onnx#4141 (da171455) onto
+ v2.0.3
+
+---
+ ...export-nemotron-labs-unified-asr-0.6b.yaml |  95 +++++++++
+ .../nemotron-labs-unified-asr-0.6b/README.md  |  71 +++++++
+ .../export_onnx.py                            | 193 +++++++++++++++++
+ .../nemotron-labs-unified-asr-0.6b/run.sh     |  50 +++++
+ .../test_export_onnx.py                       | 102 +++++++++
+ sherpa-onnx/csrc/CMakeLists.txt               |   1 +
+ sherpa-onnx/csrc/nemo-language-prompt.cc      | 201 ++++++++++++++++++
+ sherpa-onnx/csrc/nemo-language-prompt.h       |  36 ++++
+ ...er-transducer-nemo-parakeet-unified-impl.h |   4 +-
+ .../csrc/online-transducer-nemo-model.cc      | 172 +--------------
+ ...-transducer-nemo-parakeet-unified-model.cc |  52 ++++-
+ ...e-transducer-nemo-parakeet-unified-model.h |   5 +-
+ .../tests/test_online_unified_recognizer.py   |  99 ++++++++-
+ 13 files changed, 900 insertions(+), 181 deletions(-)
+ create mode 100644 .github/workflows/export-nemotron-labs-unified-asr-0.6b.yaml
+ create mode 100644 scripts/nemo/nemotron-labs-unified-asr-0.6b/README.md
+ create mode 100644 scripts/nemo/nemotron-labs-unified-asr-0.6b/export_onnx.py
+ create mode 100755 scripts/nemo/nemotron-labs-unified-asr-0.6b/run.sh
+ create mode 100644 scripts/nemo/nemotron-labs-unified-asr-0.6b/test_export_onnx.py
+ create mode 100644 sherpa-onnx/csrc/nemo-language-prompt.cc
+ create mode 100644 sherpa-onnx/csrc/nemo-language-prompt.h
+
+diff --git a/.github/workflows/export-nemotron-labs-unified-asr-0.6b.yaml b/.github/workflows/export-nemotron-labs-unified-asr-0.6b.yaml
+new file mode 100644
+index 00000000..ca4a3eac
+--- /dev/null
++++ b/.github/workflows/export-nemotron-labs-unified-asr-0.6b.yaml
+@@ -0,0 +1,95 @@
++# Copyright (c) 2026 Julian Pscheid
++
++name: export-nemotron-labs-unified-asr-0.6b
++
++on:
++  workflow_dispatch:
++
++concurrency:
++  group: export-nemotron-labs-unified-asr-0.6b-${{ github.ref }}
++  cancel-in-progress: true
++
++env:
++  HF_HUB_ENABLE_HF_TRANSFER: "0"
++
++jobs:
++  export:
++    if: github.repository_owner == 'k2-fsa' || github.repository_owner == 'csukuangfj'
++    runs-on: macos-latest
++    strategy:
++      fail-fast: false
++      matrix:
++        left_context: [70, 37]
++    steps:
++      - uses: actions/checkout@v4
++      - name: Show disk space
++        run: df -h
++      # Free simulator data on macOS runners before installing NeMo.
++      - name: Free up disk space
++        run: |
++          xcrun simctl delete all
++          sudo rm -rf ~/Library/Developer/CoreSimulator/Caches/*
++      - name: Show disk space
++        run: df -h
++      - uses: actions/setup-python@v5
++        with:
++          python-version: '3.11'
++      - name: Install runtime test dependencies
++        run: pip install onnx numpy soundfile
++      - name: Build streaming CLI
++        run: |
++          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
++            -DBUILD_SHARED_LIBS=ON -DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF \
++            -DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF -DSHERPA_ONNX_ENABLE_TTS=OFF \
++            -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF \
++            -DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF -DSHERPA_ONNX_ENABLE_PYTHON=ON
++          cmake --build build --target sherpa-onnx _sherpa_onnx -j 3
++      - name: Test runtime with deterministic models
++        run: |
++          PYTHONPATH="$GITHUB_WORKSPACE/sherpa-onnx/python:$GITHUB_WORKSPACE/build/lib" \
++            python sherpa-onnx/python/tests/test_online_unified_recognizer.py
++      - name: Run
++        shell: bash
++        run: |
++          cd scripts/nemo/nemotron-labs-unified-asr-0.6b/
++          ./run.sh ${{ matrix.left_context }}
++          mv -v *.tar.bz2 ../../../
++          mv -v sherpa-onnx-nemotron-labs-unified-asr-*/ ../../../
++
++      - name: Publish to huggingface
++        env:
++          HF_TOKEN: ${{ secrets.HF_TOKEN }}
++        uses: nick-fields/retry@v3
++        with:
++          max_attempts: 20
++          timeout_seconds: 200
++          shell: bash
++          command: |
++            git config --global user.email "csukuangfj@gmail.com"
++            git config --global user.name "Fangjun Kuang"
++
++            m=sherpa-onnx-nemotron-labs-unified-asr-0.6b-int8-streaming-1120ms-L${{ matrix.left_context }}
++            rm -rf huggingface
++            export GIT_LFS_SKIP_SMUDGE=1
++            export GIT_CLONE_PROTECTION_ACTIVE=false
++            git clone https://csukuangfj2:$HF_TOKEN@huggingface.co/csukuangfj2/$m huggingface
++            cp -av $m/* huggingface
++            cd huggingface
++            git lfs track "*.onnx"
++            git lfs track "*.wav"
++            git lfs track "*.weights"
++            git status
++            git add .
++            git status
++            git commit -m "first commit"
++            git push https://csukuangfj2:$HF_TOKEN@huggingface.co/csukuangfj2/$m main
++
++      - name: Release
++        uses: svenstaro/upload-release-action@v2
++        with:
++          file_glob: true
++          file: ./*.tar.bz2
++          overwrite: true
++          repo_name: k2-fsa/sherpa-onnx
++          repo_token: ${{ secrets.UPLOAD_GH_SHERPA_ONNX_TOKEN }}
++          tag: asr-models
+diff --git a/scripts/nemo/nemotron-labs-unified-asr-0.6b/README.md b/scripts/nemo/nemotron-labs-unified-asr-0.6b/README.md
+new file mode 100644
+index 00000000..2766e859
+--- /dev/null
++++ b/scripts/nemo/nemotron-labs-unified-asr-0.6b/README.md
+@@ -0,0 +1,71 @@
++# Nemotron Labs Unified ASR 0.6B
++
++Export `nvidia/nemotron-labs-unified-asr-0.6b` for sherpa-onnx's buffered
++Parakeet Unified runtime. The encoder includes the language prompt layer and
++accepts `prompt_index` as its third input, like the cache-aware NeMo models.
++Language IDs come from ONNX metadata. No extra runtime model file is needed.
++
++## Export
++
++Install NeMo with multilingual unified support and ONNX export dependencies:
++
++```bash
++pip install "nemo_toolkit[asr] @ https://github.com/NVIDIA/NeMo/archive/43dd97ddf.tar.gz"
++pip install onnx onnxruntime ipython
++python3 export_onnx.py --left-context 70
++```
++
++The default downloads the public checkpoint at revision `023ce907`.
++Use `--model /path/to/model.nemo` for a local checkpoint. Run the script in a
++separate output directory for each context setting.
++
++| `--left-context` | Left context | Chunk | Right look-ahead |
++|---|---|---|---|
++| 70 (default) | 5.60 s | 0.56 s | 0.56 s |
++| 37 | 2.96 s | 0.56 s | 0.56 s |
++
++The attention context is baked into each export. Both settings have 1.12 s
++chunk-plus-look-ahead latency. They differ in encoder work and accuracy.
++
++The runtime files are `encoder.int8.onnx` (or `encoder.onnx` and its external
++weights), `decoder.onnx`, `joiner.onnx`, and `tokens.txt`.
++The int8 recipe quantizes only the acoustic encoder's MatMul weights with
++per-channel QUInt8. The language prompt, decoder, and joiner remain fp32.
++Intermediate `encoder.raw*` and `prompt.onnx` files are export inputs and are
++not needed by the runtime.
++
++`./run.sh 70` (or `37`) installs the export dependencies, tests composition,
++exports the models, and runs the CLI with `en`, `en-US`, and `auto`. Build the
++streaming CLI in the repository's `build/` directory first, or set
++`SHERPA_ONNX_BIN` to its path. Set `NEMO_MODEL` to reuse a local checkpoint.
++The script creates
++`sherpa-onnx-nemotron-labs-unified-asr-0.6b-int8-streaming-1120ms-L70.tar.bz2`
++(or `L37`), including the pinned model license, model card, supporting
++documentation, and a sample WAV. The export workflow publishes these packages
++using the same Hugging Face and `asr-models` release steps as the English model.
++
++## Decode
++
++```bash
++sherpa-onnx \
++  --encoder=encoder.int8.onnx \
++  --decoder=decoder.onnx \
++  --joiner=joiner.onnx \
++  --tokens=tokens.txt \
++  --language=fr \
++  test.wav
++```
++
++Python callers set the existing per-stream option:
++
++```python
++stream = recognizer.create_stream()
++stream.set_option("language", "fr")
++```
++
++C, C++, Flutter, and Swift callers use their existing stream option setter
++with the same `language` key. Empty, `auto`, and unsupported language strings
++use the model's auto prompt. Locale spellings such as `en-US` and `en_US`
++resolve to the corresponding base language when metadata uses bare codes.
++A reset clears segment results while keeping buffered encoder and predictor
++history. Create a new stream to start with empty context.
+diff --git a/scripts/nemo/nemotron-labs-unified-asr-0.6b/export_onnx.py b/scripts/nemo/nemotron-labs-unified-asr-0.6b/export_onnx.py
+new file mode 100644
+index 00000000..0a68b4b6
+--- /dev/null
++++ b/scripts/nemo/nemotron-labs-unified-asr-0.6b/export_onnx.py
+@@ -0,0 +1,193 @@
++#!/usr/bin/env python3
++# Copyright (c) 2026 Julian Pscheid
++"""Export nvidia/nemotron-labs-unified-asr-0.6b for buffered streaming."""
++
++import argparse
++import json
++from pathlib import Path
++
++import onnx
++import torch
++from huggingface_hub import hf_hub_download
++from onnx import compose, helper
++from onnxruntime.quantization import QuantType, quantize_dynamic
++
++
++class LanguagePrompt(torch.nn.Module):
++    def __init__(self, model):
++        super().__init__()
++        self.prompt_kernel = model.prompt_kernel
++        self.num_prompts = model.num_prompts
++
++    def forward(self, encoded, prompt_index):
++        x = encoded.transpose(1, 2)
++        prompt = torch.nn.functional.one_hot(prompt_index, self.num_prompts)
++        prompt = prompt.to(x.dtype).unsqueeze(1).expand(-1, x.shape[1], -1)
++        return self.prompt_kernel(torch.cat([x, prompt], dim=-1)).transpose(1, 2)
++
++
++def add_meta_data(model, metadata):
++    del model.metadata_props[:]
++    for key, value in metadata.items():
++        prop = model.metadata_props.add()
++        prop.key = key
++        prop.value = str(value)
++
++
++def merge_prompt(encoder_path, prompt_path, output_path, metadata):
++    # Leave the fp32 encoder's external weights on disk when composing. Loading
++    # them would exceed protobuf's 2 GB limit during merge_models validation.
++    encoder = onnx.load(encoder_path, load_external_data=False)
++    prompt = onnx.load(prompt_path)
++    opsets = {}
++    for model in (encoder, prompt):
++        for op in model.opset_import:
++            opsets[op.domain] = max(opsets.get(op.domain, 0), op.version)
++    for model in (encoder, prompt):
++        del model.opset_import[:]
++        model.opset_import.extend(helper.make_opsetid(k, v) for k, v in opsets.items())
++    prompt.ir_version = encoder.ir_version
++    prompt = compose.add_prefix(prompt, "prompt_")
++    encoded, length = [out.name for out in encoder.graph.output][:2]
++    # Keep prompt_index unprefixed to match the cache-aware NeMo encoder API.
++    for node in prompt.graph.node:
++        for i, name in enumerate(node.input):
++            if name == "prompt_prompt_index":
++                node.input[i] = "prompt_index"
++    prompt.graph.input[1].name = "prompt_index"
++    merged = compose.merge_models(
++        encoder,
++        prompt,
++        io_map=[(encoded, "prompt_encoded")],
++        outputs=["prompt_output", length],
++    )
++    # merge_models filters graph outputs in their original order; its outputs
++    # argument does not reorder them. The runtime expects acoustic output first.
++    outputs = {value.name: value for value in merged.graph.output}
++    encoded_output, length_output = outputs["prompt_output"], outputs[length]
++    if (
++        encoded_output.type.tensor_type.elem_type != onnx.TensorProto.FLOAT
++        or len(encoded_output.type.tensor_type.shape.dim) != 3
++        or length_output.type.tensor_type.elem_type != onnx.TensorProto.INT64
++        or len(length_output.type.tensor_type.shape.dim) != 1
++    ):
++        raise ValueError("Expected encoder outputs float [B,D,T] and int64 [B]")
++    del merged.graph.output[:]
++    merged.graph.output.extend([encoded_output, length_output])
++    add_meta_data(merged, metadata)
++    onnx.save(merged, output_path)
++    onnx.checker.check_model(str(output_path))
++
++
++@torch.no_grad()
++def main():
++    import nemo.collections.asr as nemo_asr
++
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument(
++        "--model",
++        help="Local .nemo checkpoint; otherwise download the pinned public model.",
++    )
++    parser.add_argument(
++        "--left-context",
++        type=int,
++        default=70,
++        help="Left context in 80 ms encoder frames (70 = 5.6 s).",
++    )
++    args = parser.parse_args()
++    if args.left_context < 0:
++        parser.error("--left-context must be nonnegative")
++    checkpoint = args.model or hf_hub_download(
++        "nvidia/nemotron-labs-unified-asr-0.6b",
++        "nemotron-labs-unified-asr-0.6b.nemo",
++        revision="023ce907267a09a308a5cb69239447cb3d0c1597",
++    )
++    model = nemo_asr.models.ASRModel.restore_from(checkpoint, map_location="cpu")
++    model.eval()
++    model.cfg.validation_ds = dict()
++    model.encoder.set_default_att_context_size([args.left_context, 7, 7])
++    if not hasattr(model, "prompt_kernel") or not hasattr(model, "num_prompts"):
++        raise ValueError("Expected a multilingual model with prompt_kernel")
++    prompts = {
++        str(k): int(v) for k, v in model.cfg.model_defaults.prompt_dictionary.items()
++    }
++    if "auto" not in prompts or any(
++        v < 0 or v >= model.num_prompts for v in prompts.values()
++    ):
++        raise ValueError("Invalid language prompt dictionary")
++    with open("tokens.txt", "w", encoding="utf-8") as f:
++        for i, token in enumerate(model.joint.vocabulary):
++            f.write(f"{token} {i}\n")
++        f.write(f"<blk> {i + 1}\n")
++    model.encoder.export("encoder.raw.onnx")
++    raw_encoder = onnx.load("encoder.raw.onnx")
++    Path("encoder.weights").unlink(missing_ok=True)
++    onnx.save(
++        raw_encoder,
++        "encoder.raw.onnx",
++        save_as_external_data=True,
++        all_tensors_to_one_file=True,
++        location="encoder.weights",
++    )
++    del raw_encoder
++    model.decoder.export("decoder.onnx")
++    model.joint.export("joiner.onnx")
++    # Unsigned weights avoid x86 u8s8 saturation without VNNI; ARM is unaffected.
++    # Quantize acoustic MatMul ops before attaching the fp32 language prompt.
++    quantize_dynamic(
++        model_input="encoder.raw.onnx",
++        model_output="encoder.raw.int8.onnx",
++        weight_type=QuantType.QUInt8,
++        per_channel=True,
++        op_types_to_quantize=["MatMul"],
++    )
++    encoder_dim = model.encoder._feat_out
++    torch.onnx.export(
++        LanguagePrompt(model),
++        (torch.randn(1, encoder_dim, 7), torch.tensor([prompts["auto"]])),
++        "prompt.onnx",
++        input_names=["encoded", "prompt_index"],
++        output_names=["output"],
++        dynamic_axes={
++            "encoded": {0: "B", 2: "T"},
++            "prompt_index": {0: "B"},
++            "output": {0: "B", 2: "T"},
++        },
++        opset_version=17,
++        dynamo=False,
++    )
++    factor = model.encoder.subsampling_factor
++    normalize = model.cfg.preprocessor.normalize
++    metadata = {
++        "vocab_size": model.decoder.vocab_size,
++        "normalize_type": "" if normalize == "NA" else normalize,
++        "pred_rnn_layers": model.decoder.pred_rnn_layers,
++        "pred_hidden": model.decoder.pred_hidden,
++        "subsampling_factor": factor,
++        "model_type": "EncDecRNNTBPEModel",
++        "streaming_model_type": "nemo_parakeet_unified_streaming",
++        "buffered_streaming": 1,
++        "left_encoder_frames": args.left_context,
++        "chunk_encoder_frames": 7,
++        "right_encoder_frames": 7,
++        "left_feature_frames": args.left_context * factor,
++        "chunk_feature_frames": 7 * factor,
++        "right_feature_frames": 7 * factor,
++        "version": "2",
++        "model_author": "NeMo",
++        "url": "https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b",
++        "feat_dim": model.cfg.preprocessor.features,
++        "prompt_dictionary": json.dumps(prompts, sort_keys=True),
++        "language_prompt_ids": json.dumps(prompts, sort_keys=True),
++        "auto_prompt_id": prompts["auto"],
++    }
++    merge_prompt("encoder.raw.onnx", "prompt.onnx", "encoder.onnx", metadata)
++    merge_prompt("encoder.raw.int8.onnx", "prompt.onnx", "encoder.int8.onnx", metadata)
++    decoder = onnx.load("decoder.onnx")
++    add_meta_data(decoder, {"streaming_model_type": "nemo_parakeet_unified_streaming"})
++    onnx.save(decoder, "decoder.onnx")
++    print(json.dumps(metadata, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/nemo/nemotron-labs-unified-asr-0.6b/run.sh b/scripts/nemo/nemotron-labs-unified-asr-0.6b/run.sh
+new file mode 100755
+index 00000000..eaaa6961
+--- /dev/null
++++ b/scripts/nemo/nemotron-labs-unified-asr-0.6b/run.sh
+@@ -0,0 +1,50 @@
++#!/usr/bin/env bash
++# Copyright (c) 2026 Julian Pscheid
++
++set -euo pipefail
++
++script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
++left_context=${1:-70}
++case "$left_context" in
++  70|37) ;;
++  *) echo "Usage: $0 [70|37]" >&2; exit 1 ;;
++esac
++
++pip install \
++  "nemo_toolkit[asr] @ https://github.com/NVIDIA/NeMo/archive/43dd97ddf.tar.gz" \
++  onnx onnxruntime ipython
++python3 "$script_dir/test_export_onnx.py"
++
++export_args=(--left-context "$left_context")
++if [ -n "${NEMO_MODEL:-}" ]; then
++  model=$(cd "$(dirname "$NEMO_MODEL")" && pwd)/$(basename "$NEMO_MODEL")
++  export_args+=(--model "$model")
++fi
++sherpa_onnx=${SHERPA_ONNX_BIN:-$script_dir/../../../build/bin/sherpa-onnx}
++sherpa_onnx=$(cd "$(dirname "$sherpa_onnx")" && pwd)/$(basename "$sherpa_onnx")
++
++mkdir -p "export-L$left_context"
++cd "export-L$left_context"
++python3 "$script_dir/export_onnx.py" "${export_args[@]}"
++
++curl -fL --retry 3 -o test.wav \
++  https://dldata-public.s3.us-east-2.amazonaws.com/2086-149220-0033.wav
++for language in en en-US auto; do
++  "$sherpa_onnx" \
++    --encoder=encoder.int8.onnx --decoder=decoder.onnx \
++    --joiner=joiner.onnx --tokens=tokens.txt --language="$language" test.wav
++done
++
++package=sherpa-onnx-nemotron-labs-unified-asr-0.6b-int8-streaming-1120ms-L$left_context
++mkdir -p "../$package/test_wavs"
++cp encoder.int8.onnx decoder.onnx joiner.onnx tokens.txt "../$package/"
++cp test.wav "../$package/test_wavs/0.wav"
++cp "$script_dir/README.md" "../$package/"
++revision=023ce907267a09a308a5cb69239447cb3d0c1597
++base="https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b/resolve/$revision"
++for file in LICENSE.md bias.md explainability.md privacy.md safety.md; do
++  curl -fL --retry 3 "$base/$file" -o "../$package/$file"
++done
++curl -fL --retry 3 "$base/README.md" -o "../$package/MODEL_CARD.md"
++cd ..
++tar cjf "$package.tar.bz2" "$package"
+diff --git a/scripts/nemo/nemotron-labs-unified-asr-0.6b/test_export_onnx.py b/scripts/nemo/nemotron-labs-unified-asr-0.6b/test_export_onnx.py
+new file mode 100644
+index 00000000..2f4376cc
+--- /dev/null
++++ b/scripts/nemo/nemotron-labs-unified-asr-0.6b/test_export_onnx.py
+@@ -0,0 +1,102 @@
++#!/usr/bin/env python3
++# Copyright (c) 2026 Julian Pscheid
++
++import os
++import tempfile
++import unittest
++from pathlib import Path
++
++import numpy as np
++import onnx
++import onnxruntime as ort
++from onnx import TensorProto as T
++from onnx import helper as h
++from onnx import numpy_helper as nh
++
++from export_onnx import merge_prompt
++
++
++def model(nodes, inputs, outputs, initializers=()):
++    return h.make_model(
++        h.make_graph(nodes, "test", inputs, outputs, list(initializers)),
++        opset_imports=[h.make_opsetid("", 17)],
++        ir_version=8,
++    )
++
++
++class TestMergePrompt(unittest.TestCase):
++    def test_output_order_language_input_and_external_weights(self):
++        with tempfile.TemporaryDirectory() as d:
++            previous = Path.cwd()
++            try:
++                os.chdir(d)
++                enc = model(
++                    [
++                        h.make_node("Mul", ["audio", "scale"], ["encoded"]),
++                        h.make_node("Identity", ["length"], ["encoded_length"]),
++                    ],
++                    [
++                        h.make_tensor_value_info("audio", T.FLOAT, [1, 2, "T"]),
++                        h.make_tensor_value_info("length", T.INT64, [1]),
++                    ],
++                    [
++                        h.make_tensor_value_info("encoded", T.FLOAT, [1, 2, "T"]),
++                        h.make_tensor_value_info("encoded_length", T.INT64, [1]),
++                    ],
++                    [nh.from_array(np.full((1, 2, 1), 2, np.float32), "scale")],
++                )
++                onnx.save(
++                    enc,
++                    "raw.onnx",
++                    save_as_external_data=True,
++                    all_tensors_to_one_file=True,
++                    location="weights",
++                    size_threshold=0,
++                )
++                prompt = model(
++                    [
++                        h.make_node(
++                            "Cast", ["prompt_index"], ["float_prompt"], to=T.FLOAT
++                        ),
++                        h.make_node("Reshape", ["float_prompt", "shape"], ["bias"]),
++                        h.make_node("Add", ["encoded", "bias"], ["output"]),
++                    ],
++                    [
++                        h.make_tensor_value_info("encoded", T.FLOAT, [1, 2, "T"]),
++                        h.make_tensor_value_info("prompt_index", T.INT64, [1]),
++                    ],
++                    [h.make_tensor_value_info("output", T.FLOAT, [1, 2, "T"])],
++                    [nh.from_array(np.array([1, 1, 1], np.int64), "shape")],
++                )
++                onnx.save(prompt, "prompt.onnx")
++                merge_prompt("raw.onnx", "prompt.onnx", "encoder.onnx", {"test": "yes"})
++                merged = onnx.load("encoder.onnx", load_external_data=False)
++                self.assertEqual(
++                    [o.name for o in merged.graph.output],
++                    ["prompt_output", "encoded_length"],
++                )
++                self.assertEqual(
++                    [i.name for i in merged.graph.input],
++                    ["audio", "length", "prompt_index"],
++                )
++                session = ort.InferenceSession(
++                    "encoder.onnx", providers=["CPUExecutionProvider"]
++                )
++                x = np.ones((1, 2, 3), np.float32)
++                for language in (0, 2):
++                    output, length = session.run(
++                        None,
++                        dict(
++                            audio=x,
++                            length=np.array([3], np.int64),
++                            prompt_index=np.array([language], np.int64),
++                        ),
++                    )
++                    np.testing.assert_array_equal(output, x * 2 + language)
++                    np.testing.assert_array_equal(length, [3])
++            finally:
++                os.chdir(previous)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/sherpa-onnx/csrc/CMakeLists.txt b/sherpa-onnx/csrc/CMakeLists.txt
+index 28713f5a..0f3397e8 100755
+--- a/sherpa-onnx/csrc/CMakeLists.txt
++++ b/sherpa-onnx/csrc/CMakeLists.txt
+@@ -127,6 +127,7 @@ set(sources
+   online-transducer-modified-beam-search-decoder.cc
+   online-transducer-modified-beam-search-nemo-decoder.cc
+   online-transducer-nemo-parakeet-unified-model.cc
++  nemo-language-prompt.cc
+   online-transducer-nemo-model.cc
+   online-wenet-ctc-model-config.cc
+   online-wenet-ctc-model.cc
+diff --git a/sherpa-onnx/csrc/nemo-language-prompt.cc b/sherpa-onnx/csrc/nemo-language-prompt.cc
+new file mode 100644
+index 00000000..3fd187c1
+--- /dev/null
++++ b/sherpa-onnx/csrc/nemo-language-prompt.cc
+@@ -0,0 +1,201 @@
++// sherpa-onnx/csrc/nemo-language-prompt.cc
++//
++// Copyright (c)  2026  Julian Pscheid
++
++#include "sherpa-onnx/csrc/nemo-language-prompt.h"
++
++#include <algorithm>
++#include <string>
++#include <unordered_map>
++#include <utility>
++#include <vector>
++
++#include "nlohmann/json.hpp"
++#include "sherpa-onnx/csrc/macros.h"
++#include "sherpa-onnx/csrc/onnx-utils.h"
++#include "sherpa-onnx/csrc/text-utils.h"
++
++namespace sherpa_onnx {
++
++namespace {
++
++std::string StripQuotes(std::string s) {
++  s = Trim(s);
++  if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
++                        (s.front() == '\'' && s.back() == '\''))) {
++    return s.substr(1, s.size() - 2);
++  }
++  return s;
++}
++
++std::string NormalizeLanguage(std::string s) {
++  s = StripQuotes(std::move(s));
++  s = Trim(s);
++  if (s.size() >= 2 && s.front() == '<' && s.back() == '>') {
++    s = s.substr(1, s.size() - 2);
++  }
++
++  std::replace(s.begin(), s.end(), '_', '-');
++  ToLowerCase(&s);
++  return s;
++}
++
++void AddLanguagePromptId(
++    const std::string &language, int64_t prompt_id,
++    std::unordered_map<std::string, int64_t> *language_prompt_ids,
++    std::vector<std::pair<std::string, int64_t>> *ordered_prompt_ids) {
++  auto normalized = NormalizeLanguage(language);
++  if (normalized.empty()) {
++    return;
++  }
++
++  if (language_prompt_ids->emplace(normalized, prompt_id).second) {
++    ordered_prompt_ids->emplace_back(normalized, prompt_id);
++  }
++}
++
++void AddBaseLanguageAliases(
++    std::unordered_map<std::string, int64_t> *language_prompt_ids,
++    const std::vector<std::pair<std::string, int64_t>> &ordered_prompt_ids) {
++  for (const auto &p : ordered_prompt_ids) {
++    auto pos = p.first.find('-');
++    if (pos == std::string::npos || pos == 0) {
++      continue;
++    }
++
++    auto base = p.first.substr(0, pos);
++    language_prompt_ids->emplace(std::move(base), p.second);
++  }
++}
++
++// The metadata value is a JSON object mapping language strings to integer
++// prompt ids, e.g. {"auto": 101, "en-US": 0, "ja-JP": 1}.
++void ParseLanguagePromptDictionary(
++    const std::string &value,
++    std::unordered_map<std::string, int64_t> *language_prompt_ids,
++    std::vector<std::pair<std::string, int64_t>> *ordered_prompt_ids) {
++  auto j = nlohmann::json::parse(value, nullptr, /*allow_exceptions*/ false);
++  if (j.is_discarded() || !j.is_object()) {
++    return;
++  }
++
++  for (const auto &item : j.items()) {
++    if (!item.value().is_number_integer()) {
++      continue;
++    }
++
++    int64_t prompt_id = item.value().get<int64_t>();
++    if (prompt_id < 0) {
++      continue;
++    }
++
++    AddLanguagePromptId(item.key(), prompt_id, language_prompt_ids,
++                        ordered_prompt_ids);
++  }
++}
++
++bool ReadPromptIdFromMetadata(const Ort::ModelMetadata &meta_data,
++                              OrtAllocator *allocator, const char *key,
++                              int64_t *prompt_id) {
++  auto value = LookupCustomModelMetaData(meta_data, key, allocator);
++  if (value.empty()) {
++    return false;
++  }
++
++  int64_t id = -1;
++  if (!ConvertStringToInteger(Trim(value), &id) || id < 0) {
++    return false;
++  }
++
++  *prompt_id = id;
++  return true;
++}
++
++}  // namespace
++
++void NemoLanguagePrompt::Init(const Ort::ModelMetadata &meta_data,
++                              OrtAllocator *allocator,
++                              bool use_language_prompt_ids) {
++  std::vector<std::pair<std::string, int64_t>> ordered_prompt_ids;
++  auto dict =
++      LookupCustomModelMetaData(meta_data, "prompt_dictionary", allocator);
++  if (!dict.empty()) {
++    ParseLanguagePromptDictionary(dict, &language_prompt_ids_,
++                                  &ordered_prompt_ids);
++  }
++
++  if (use_language_prompt_ids) {
++    auto alias =
++        LookupCustomModelMetaData(meta_data, "language_prompt_ids", allocator);
++    if (!alias.empty()) {
++      ParseLanguagePromptDictionary(alias, &language_prompt_ids_,
++                                    &ordered_prompt_ids);
++    }
++  }
++
++  ReadPromptIdFromMetadata(meta_data, allocator, "auto_prompt_id",
++                           &default_prompt_id_);
++
++  auto it = language_prompt_ids_.find("auto");
++  if (it != language_prompt_ids_.end()) {
++    default_prompt_id_ = it->second;
++  } else {
++    AddLanguagePromptId("auto", default_prompt_id_, &language_prompt_ids_,
++                        &ordered_prompt_ids);
++  }
++
++  bool has_non_auto_prompt = false;
++  for (const auto &p : ordered_prompt_ids) {
++    if (p.first != "auto") {
++      has_non_auto_prompt = true;
++      break;
++    }
++  }
++  if (!has_non_auto_prompt) {
++    SHERPA_ONNX_LOGE(
++        "The encoder declares prompt_index, but usable prompt_dictionary "
++        "metadata is missing; all languages will fall back to auto.");
++  }
++
++  AddBaseLanguageAliases(&language_prompt_ids_, ordered_prompt_ids);
++}
++
++int64_t NemoLanguagePrompt::GetId(const std::string &language,
++                                  bool use_base_language) const {
++  if (language.empty()) {
++    return default_prompt_id_;
++  }
++
++  auto it = language_prompt_ids_.find(language);
++  if (it != language_prompt_ids_.end()) {
++    return it->second;
++  }
++
++  auto normalized = NormalizeLanguage(language);
++  if (normalized.empty() || normalized == "auto") {
++    return default_prompt_id_;
++  }
++
++  it = language_prompt_ids_.find(normalized);
++  if (it != language_prompt_ids_.end()) {
++    return it->second;
++  }
++
++  if (use_base_language) {
++    auto pos = normalized.find('-');
++    if (pos != std::string::npos) {
++      it = language_prompt_ids_.find(normalized.substr(0, pos));
++      if (it != language_prompt_ids_.end()) {
++        return it->second;
++      }
++    }
++  }
++
++  SHERPA_ONNX_LOGE(
++      "Unsupported language '%s' for multilingual NeMo transducer; using "
++      "auto",
++      language.c_str());
++  return default_prompt_id_;
++}
++
++}  // namespace sherpa_onnx
+diff --git a/sherpa-onnx/csrc/nemo-language-prompt.h b/sherpa-onnx/csrc/nemo-language-prompt.h
+new file mode 100644
+index 00000000..c8e7749e
+--- /dev/null
++++ b/sherpa-onnx/csrc/nemo-language-prompt.h
+@@ -0,0 +1,36 @@
++// sherpa-onnx/csrc/nemo-language-prompt.h
++//
++// Copyright (c)  2026  Julian Pscheid
++
++#ifndef SHERPA_ONNX_CSRC_NEMO_LANGUAGE_PROMPT_H_
++#define SHERPA_ONNX_CSRC_NEMO_LANGUAGE_PROMPT_H_
++
++#include <cstdint>
++#include <string>
++#include <unordered_map>
++
++#include "onnxruntime_cxx_api.h"  // NOLINT
++
++namespace sherpa_onnx {
++
++// Initialized once from encoder metadata; lookups do not mutate shared state.
++class NemoLanguagePrompt {
++ public:
++  // Unified exports can additionally use the language_prompt_ids metadata key.
++  void Init(const Ort::ModelMetadata &meta_data, OrtAllocator *allocator,
++            bool use_language_prompt_ids = false);
++
++  // Unified bare-code dictionaries also accept a locale's base language.
++  int64_t GetId(const std::string &language,
++                bool use_base_language = false) const;
++
++  int64_t DefaultId() const { return default_prompt_id_; }
++
++ private:
++  int64_t default_prompt_id_ = 101;
++  std::unordered_map<std::string, int64_t> language_prompt_ids_;
++};
++
++}  // namespace sherpa_onnx
++
++#endif  // SHERPA_ONNX_CSRC_NEMO_LANGUAGE_PROMPT_H_
+diff --git a/sherpa-onnx/csrc/online-recognizer-transducer-nemo-parakeet-unified-impl.h b/sherpa-onnx/csrc/online-recognizer-transducer-nemo-parakeet-unified-impl.h
+index 324a32df..12f515a8 100644
+--- a/sherpa-onnx/csrc/online-recognizer-transducer-nemo-parakeet-unified-impl.h
++++ b/sherpa-onnx/csrc/online-recognizer-transducer-nemo-parakeet-unified-impl.h
+@@ -291,7 +291,9 @@ class OnlineRecognizerTransducerNeMoParakeetUnifiedImpl
+         model_->Allocator(), length_shape.data(), length_shape.size());
+     length.GetTensorMutableData<int64_t>()[0] = total_feature_frames;
+ 
+-    auto encoder_outs = model_->RunEncoder(std::move(x), std::move(length));
++    auto encoder_outs = model_->RunEncoder(
++        std::move(x), std::move(length),
++        model_->GetLanguagePromptId(s->GetOption("language")));
+     int32_t samples_per_frame = config_.feat_config.sampling_rate / 100;
+     int32_t left_encoder_frames =
+         (left_frames * samples_per_frame - start_sample_offset) /
+diff --git a/sherpa-onnx/csrc/online-transducer-nemo-model.cc b/sherpa-onnx/csrc/online-transducer-nemo-model.cc
+index 746de987..0e3ede7c 100644
+--- a/sherpa-onnx/csrc/online-transducer-nemo-model.cc
++++ b/sherpa-onnx/csrc/online-transducer-nemo-model.cc
+@@ -13,7 +13,6 @@
+ #include <numeric>
+ #include <sstream>
+ #include <string>
+-#include <unordered_map>
+ #include <utility>
+ #include <vector>
+ 
+@@ -26,10 +25,10 @@
+ #include "rawfile/raw_file_manager.h"
+ #endif
+ 
+-#include "nlohmann/json.hpp"
+ #include "sherpa-onnx/csrc/cat.h"
+ #include "sherpa-onnx/csrc/file-utils.h"
+ #include "sherpa-onnx/csrc/macros.h"
++#include "sherpa-onnx/csrc/nemo-language-prompt.h"
+ #include "sherpa-onnx/csrc/online-transducer-decoder.h"
+ #include "sherpa-onnx/csrc/onnx-utils.h"
+ #include "sherpa-onnx/csrc/session.h"
+@@ -39,104 +38,6 @@
+ 
+ namespace sherpa_onnx {
+ 
+-namespace {
+-
+-constexpr int64_t kDefaultAutoPromptId = 101;
+-
+-std::string StripQuotes(std::string s) {
+-  s = Trim(s);
+-  if (s.size() >= 2 && ((s.front() == '"' && s.back() == '"') ||
+-                        (s.front() == '\'' && s.back() == '\''))) {
+-    return s.substr(1, s.size() - 2);
+-  }
+-  return s;
+-}
+-
+-std::string NormalizeLanguage(std::string s) {
+-  s = StripQuotes(std::move(s));
+-  s = Trim(s);
+-  if (s.size() >= 2 && s.front() == '<' && s.back() == '>') {
+-    s = s.substr(1, s.size() - 2);
+-  }
+-
+-  std::replace(s.begin(), s.end(), '_', '-');
+-  ToLowerCase(&s);
+-  return s;
+-}
+-
+-void AddLanguagePromptId(
+-    const std::string &language, int64_t prompt_id,
+-    std::unordered_map<std::string, int64_t> *language_prompt_ids,
+-    std::vector<std::pair<std::string, int64_t>> *ordered_prompt_ids) {
+-  auto normalized = NormalizeLanguage(language);
+-  if (normalized.empty()) {
+-    return;
+-  }
+-
+-  if (language_prompt_ids->emplace(normalized, prompt_id).second) {
+-    ordered_prompt_ids->emplace_back(normalized, prompt_id);
+-  }
+-}
+-
+-void AddBaseLanguageAliases(
+-    std::unordered_map<std::string, int64_t> *language_prompt_ids,
+-    const std::vector<std::pair<std::string, int64_t>> &ordered_prompt_ids) {
+-  for (const auto &p : ordered_prompt_ids) {
+-    auto pos = p.first.find('-');
+-    if (pos == std::string::npos || pos == 0) {
+-      continue;
+-    }
+-
+-    auto base = p.first.substr(0, pos);
+-    language_prompt_ids->emplace(std::move(base), p.second);
+-  }
+-}
+-
+-// The metadata value is a JSON object mapping language strings to integer
+-// prompt ids, e.g. {"auto": 101, "en-US": 0, "ja-JP": 1}.
+-void ParseLanguagePromptDictionary(
+-    const std::string &value,
+-    std::unordered_map<std::string, int64_t> *language_prompt_ids,
+-    std::vector<std::pair<std::string, int64_t>> *ordered_prompt_ids) {
+-  auto j = nlohmann::json::parse(value, nullptr, /*allow_exceptions*/ false);
+-  if (j.is_discarded() || !j.is_object()) {
+-    return;
+-  }
+-
+-  for (const auto &item : j.items()) {
+-    if (!item.value().is_number_integer()) {
+-      continue;
+-    }
+-
+-    int64_t prompt_id = item.value().get<int64_t>();
+-    if (prompt_id < 0) {
+-      continue;
+-    }
+-
+-    AddLanguagePromptId(item.key(), prompt_id, language_prompt_ids,
+-                        ordered_prompt_ids);
+-  }
+-}
+-
+-bool ReadPromptIdFromMetadata(const Ort::ModelMetadata &meta_data,
+-                              OrtAllocator *allocator, const char *key,
+-                              int64_t *prompt_id) {
+-  auto value = LookupCustomModelMetaData(meta_data, key, allocator);
+-  if (value.empty()) {
+-    return false;
+-  }
+-
+-  int64_t id = -1;
+-  if (!ConvertStringToInteger(Trim(value), &id) || id < 0) {
+-    return false;
+-  }
+-
+-  *prompt_id = id;
+-  return true;
+-}
+-
+-}  // namespace
+-
+ class OnlineTransducerNeMoModel::Impl {
+  public:
+   explicit Impl(const OnlineModelConfig &config)
+@@ -216,7 +117,8 @@ class OnlineTransducerNeMoModel::Impl {
+         std::copy(language_prompt_ids.begin(), language_prompt_ids.end(),
+                   p_prompt_id);
+       } else {
+-        std::fill(p_prompt_id, p_prompt_id + batch_size, default_prompt_id_);
++        std::fill(p_prompt_id, p_prompt_id + batch_size,
++                  language_prompt_.DefaultId());
+       }
+       inputs.push_back(std::move(prompt_id_tensor));
+     }
+@@ -320,30 +222,8 @@ class OnlineTransducerNeMoModel::Impl {
+   bool IsMultilingual() const { return is_multilingual_; }
+ 
+   int64_t GetLanguagePromptId(const std::string &language) const {
+-    if (!is_multilingual_ || language.empty()) {
+-      return default_prompt_id_;
+-    }
+-
+-    auto it = language_prompt_ids_.find(language);
+-    if (it != language_prompt_ids_.end()) {
+-      return it->second;
+-    }
+-
+-    auto normalized = NormalizeLanguage(language);
+-    if (normalized.empty() || normalized == "auto") {
+-      return default_prompt_id_;
+-    }
+-
+-    it = language_prompt_ids_.find(normalized);
+-    if (it != language_prompt_ids_.end()) {
+-      return it->second;
+-    }
+-
+-    SHERPA_ONNX_LOGE(
+-        "Unsupported language '%s' for multilingual NeMo transducer; using "
+-        "auto",
+-        language.c_str());
+-    return default_prompt_id_;
++    return is_multilingual_ ? language_prompt_.GetId(language)
++                            : language_prompt_.DefaultId();
+   }
+ 
+   int32_t VocabSize() const { return vocab_size_; }
+@@ -508,48 +388,12 @@ class OnlineTransducerNeMoModel::Impl {
+     }
+ 
+     if (is_multilingual_) {
+-      InitLanguagePromptIds(meta_data, allocator);
++      language_prompt_.Init(meta_data, allocator);
+     }
+ 
+     InitEncoderStates();
+   }
+ 
+-  void InitLanguagePromptIds(const Ort::ModelMetadata &meta_data,
+-                             OrtAllocator *allocator) {
+-    auto dict =
+-        LookupCustomModelMetaData(meta_data, "prompt_dictionary", allocator);
+-    if (!dict.empty()) {
+-      ParseLanguagePromptDictionary(dict, &language_prompt_ids_,
+-                                    &ordered_prompt_ids_);
+-    }
+-
+-    ReadPromptIdFromMetadata(meta_data, allocator, "auto_prompt_id",
+-                             &default_prompt_id_);
+-
+-    auto it = language_prompt_ids_.find("auto");
+-    if (it != language_prompt_ids_.end()) {
+-      default_prompt_id_ = it->second;
+-    } else {
+-      AddLanguagePromptId("auto", default_prompt_id_, &language_prompt_ids_,
+-                          &ordered_prompt_ids_);
+-    }
+-
+-    bool has_non_auto_prompt = false;
+-    for (const auto &p : ordered_prompt_ids_) {
+-      if (p.first != "auto") {
+-        has_non_auto_prompt = true;
+-        break;
+-      }
+-    }
+-    if (!has_non_auto_prompt) {
+-      SHERPA_ONNX_LOGE(
+-          "The encoder declares prompt_index, but usable prompt_dictionary "
+-          "metadata is missing; all languages will fall back to auto.");
+-    }
+-
+-    AddBaseLanguageAliases(&language_prompt_ids_, ordered_prompt_ids_);
+-  }
+-
+   void InitEncoderStates() {
+     std::array<int64_t, 4> cache_last_channel_shape{1, cache_last_channel_dim1_,
+                                                     cache_last_channel_dim2_,
+@@ -664,9 +508,7 @@ class OnlineTransducerNeMoModel::Impl {
+   int32_t subsampling_factor_ = 8;
+   int32_t feat_dim_ = 80;
+   bool is_multilingual_ = false;
+-  int64_t default_prompt_id_ = kDefaultAutoPromptId;
+-  std::unordered_map<std::string, int64_t> language_prompt_ids_;
+-  std::vector<std::pair<std::string, int64_t>> ordered_prompt_ids_;
++  NemoLanguagePrompt language_prompt_;
+   std::string normalize_type_;
+   int32_t pred_rnn_layers_ = -1;
+   int32_t pred_hidden_ = -1;
+diff --git a/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.cc b/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.cc
+index 0efe5c87..3739cc90 100644
+--- a/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.cc
++++ b/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.cc
+@@ -1,6 +1,7 @@
+ // sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.cc
+ //
+ // Copyright (c)  2026  Milan Leonard
++// Copyright (c)  2026  Julian Pscheid
+ 
+ #include "sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.h"
+ 
+@@ -23,6 +24,7 @@
+ 
+ #include "sherpa-onnx/csrc/file-utils.h"
+ #include "sherpa-onnx/csrc/macros.h"
++#include "sherpa-onnx/csrc/nemo-language-prompt.h"
+ #include "sherpa-onnx/csrc/onnx-utils.h"
+ #include "sherpa-onnx/csrc/session.h"
+ #include "sherpa-onnx/csrc/text-utils.h"
+@@ -31,7 +33,7 @@
+ namespace sherpa_onnx {
+ 
+ static constexpr const char *kStreamingModelType =
+-    "nemo_parakeet_unified_streaming";
++    "nemo_parakeet_unified_streaming";  // NOLINT(whitespace/indent_namespace)
+ 
+ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+  public:
+@@ -76,12 +78,23 @@ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+   }
+ 
+   std::vector<Ort::Value> RunEncoder(Ort::Value features,
+-                                     Ort::Value features_length) {
++                                     Ort::Value features_length,
++                                     int64_t prompt_id) {
+     // (B, T, C) -> (B, C, T)
+     features = Transpose12(allocator_, &features);
+ 
+-    std::array<Ort::Value, 2> inputs = {std::move(features),
+-                                        std::move(features_length)};
++    std::vector<Ort::Value> inputs;
++    inputs.push_back(std::move(features));
++    inputs.push_back(std::move(features_length));
++    if (is_multilingual_) {
++      int64_t batch_size = inputs[0].GetTensorTypeAndShapeInfo().GetShape()[0];
++      std::array<int64_t, 1> shape{batch_size};
++      auto prompt = Ort::Value::CreateTensor<int64_t>(allocator_, shape.data(),
++                                                      shape.size());
++      auto data = prompt.GetTensorMutableData<int64_t>();
++      std::fill(data, data + batch_size, prompt_id);
++      inputs.push_back(std::move(prompt));
++    }
+ 
+     return encoder_sess_->Run(
+         {}, encoder_input_names_ptr_.data(), inputs.data(), inputs.size(),
+@@ -147,6 +160,11 @@ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+     return std::move(logit[0]);
+   }
+ 
++  int64_t GetLanguagePromptId(const std::string &language) const {
++    return is_multilingual_ ? language_prompt_.GetId(language, true)
++                            : language_prompt_.DefaultId();
++  }
++
+   int32_t LeftFeatureFrames() const { return left_feature_frames_; }
+   int32_t ChunkFeatureFrames() const { return chunk_feature_frames_; }
+   int32_t RightFeatureFrames() const { return right_feature_frames_; }
+@@ -233,6 +251,12 @@ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+                       .GetShape()[1];
+     }
+ 
++    is_multilingual_ =
++        std::find(encoder_input_names_.begin(), encoder_input_names_.end(),
++                  "prompt_index") != encoder_input_names_.end();
++    if (is_multilingual_) {
++      language_prompt_.Init(meta_data, allocator, true);
++    }
+     ValidateMetadata();
+   }
+ 
+@@ -346,6 +370,9 @@ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+   std::vector<std::string> joiner_output_names_;
+   std::vector<const char *> joiner_output_names_ptr_;
+ 
++  bool is_multilingual_ = false;
++  NemoLanguagePrompt language_prompt_;
++
+   int32_t vocab_size_ = 0;
+   int32_t subsampling_factor_ = 8;
+   int32_t feat_dim_ = 128;
+@@ -365,21 +392,32 @@ class OnlineTransducerNeMoParakeetUnifiedModel::Impl {
+ };
+ 
+ OnlineTransducerNeMoParakeetUnifiedModel::
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     OnlineTransducerNeMoParakeetUnifiedModel(const OnlineModelConfig &config)
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     : impl_(std::make_unique<Impl>(config)) {}
+ 
+ template <typename Manager>
+ OnlineTransducerNeMoParakeetUnifiedModel::
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     OnlineTransducerNeMoParakeetUnifiedModel(Manager *mgr,
+                                              const OnlineModelConfig &config)
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     : impl_(std::make_unique<Impl>(mgr, config)) {}
+ 
+ OnlineTransducerNeMoParakeetUnifiedModel::
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     ~OnlineTransducerNeMoParakeetUnifiedModel() = default;
+ 
+ std::vector<Ort::Value> OnlineTransducerNeMoParakeetUnifiedModel::RunEncoder(
+-    Ort::Value features, Ort::Value features_length) const {
+-  return impl_->RunEncoder(std::move(features), std::move(features_length));
++    Ort::Value features, Ort::Value features_length, int64_t prompt_id) const {
++  return impl_->RunEncoder(std::move(features), std::move(features_length),
++                           prompt_id);
++}
++
++int64_t OnlineTransducerNeMoParakeetUnifiedModel::GetLanguagePromptId(
++    const std::string &language) const {
++  return impl_->GetLanguagePromptId(language);
+ }
+ 
+ std::pair<Ort::Value, std::vector<Ort::Value>>
+@@ -449,12 +487,14 @@ OnlineTransducerNeMoParakeetUnifiedModel::FeatureNormalizationMethod() const {
+ 
+ #if __ANDROID_API__ >= 9
+ template OnlineTransducerNeMoParakeetUnifiedModel::
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     OnlineTransducerNeMoParakeetUnifiedModel(AAssetManager *mgr,
+                                              const OnlineModelConfig &config);
+ #endif
+ 
+ #if __OHOS__
+ template OnlineTransducerNeMoParakeetUnifiedModel::
++    // NOLINTNEXTLINE(whitespace/indent_namespace)
+     OnlineTransducerNeMoParakeetUnifiedModel(NativeResourceManager *mgr,
+                                              const OnlineModelConfig &config);
+ #endif
+diff --git a/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.h b/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.h
+index 23e3946c..50ab8680 100644
+--- a/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.h
++++ b/sherpa-onnx/csrc/online-transducer-nemo-parakeet-unified-model.h
+@@ -35,7 +35,10 @@ class OnlineTransducerNeMoParakeetUnifiedModel {
+    *         (N, encoder_dim, T').
+    */
+   std::vector<Ort::Value> RunEncoder(Ort::Value features,
+-                                     Ort::Value features_length) const;
++                                     Ort::Value features_length,
++                                     int64_t prompt_id) const;
++
++  int64_t GetLanguagePromptId(const std::string &language) const;
+ 
+   std::pair<Ort::Value, std::vector<Ort::Value>> RunDecoder(
+       Ort::Value targets, std::vector<Ort::Value> states) const;
+diff --git a/sherpa-onnx/python/tests/test_online_unified_recognizer.py b/sherpa-onnx/python/tests/test_online_unified_recognizer.py
+index b9686238..25e66558 100644
+--- a/sherpa-onnx/python/tests/test_online_unified_recognizer.py
++++ b/sherpa-onnx/python/tests/test_online_unified_recognizer.py
+@@ -3,8 +3,10 @@
+ 
+ """Exercise the real unified runtime with small deterministic ONNX models."""
+ 
++import json
+ import tempfile
+ import unittest
++from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -39,7 +41,7 @@ def save_graph(path, nodes, inputs, outputs, initializers, metadata=None):
+     onnx.save(model, path)
+ 
+ 
+-def create_models(directory, window_length=False):
++def create_models(directory, multilingual, window_length=False):
+     # Only encoder frame zero emits a word. All subsequent frames emit blank.
+     # This detects fixed left padding and accidental restarts of encoder context.
+     meta = dict(
+@@ -57,6 +59,8 @@ def create_models(directory, window_length=False):
+         chunk_encoder_frames=7,
+         right_encoder_frames=7,
+         feat_dim=128,
++        prompt_dictionary=json.dumps({"auto": 3, "en": 0, "de": 1, "fr": 2}),
++        auto_prompt_id=3,
+     )
+     enc_inputs = [
+         h.make_tensor_value_info("audio", T.FLOAT, [1, 128, "T"]),
+@@ -69,7 +73,10 @@ def create_models(directory, window_length=False):
+         tensor("round_up", np.array([7], np.int64)),
+         tensor("factor", np.array([8], np.int64)),
+     ]
+-    init.append(tensor("prompt_index", np.array([0], np.int64)))
++    if multilingual:
++        enc_inputs.append(h.make_tensor_value_info("prompt_index", T.INT64, [1]))
++    else:
++        init.append(tensor("prompt_index", np.array([0], np.int64)))
+     tail = np.zeros((1, 5, 199), np.float32)
+     tail[:, 4, :] = 2
+     init.append(tensor("tail", tail))
+@@ -86,6 +93,19 @@ def create_models(directory, window_length=False):
+             h.make_node("Cast", ["short"], ["word_index"], to=T.INT64),
+         ]
+         prompt_name = "word_index"
++        if multilingual:
++            # Automatic mode emits only blank while the test warms up context.
++            init += [
++                tensor("automatic", np.array([3], np.int64)),
++                tensor("blank_word", np.array([4], np.int64)),
++            ]
++            nodes += [
++                h.make_node("Equal", ["prompt_index", "automatic"], ["warming"]),
++                h.make_node(
++                    "Where", ["warming", "blank_word", "word_index"], ["choice"]
++                ),
++            ]
++            prompt_name = "choice"
+     nodes += [
+         h.make_node("OneHot", [prompt_name, "depth", "values"], ["word"], axis=-1),
+         h.make_node("Reshape", ["word", "shape"], ["first"]),
+@@ -186,7 +206,7 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+     def test_english_encoder_without_prompt_input(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory)
++            create_models(directory, False)
+             rec = self.create_recognizer(directory)
+             stream = rec.create_stream()
+             stream.accept_waveform(16000, np.ones(20000, np.float32) * 0.1)
+@@ -195,7 +215,7 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+     def test_zero_lookahead_keeps_partial_hop(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory)
++            create_models(directory, False)
+             encoder = onnx.load(directory / "encoder.onnx")
+             meta = {m.key: m.value for m in encoder.metadata_props}
+             meta.update(
+@@ -265,10 +285,72 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+             stream.accept_waveform(16000, np.zeros(57 * 160, np.float32))
+             self.assertTrue(rec.is_ready(stream))
+ 
++    def test_independent_language_options_and_aliases(self):
++        with tempfile.TemporaryDirectory() as d:
++            directory = Path(d)
++            create_models(directory, True)
++            rec = self.create_recognizer(directory)
++            languages = [
++                ("en-US", "en"),
++                ("'DE_de'", "de"),
++                ("<fr>", "fr"),
++                ("", "auto"),
++                ("auto", "auto"),
++                ("unknown", "auto"),
++            ]
++            streams = []
++            for language, expected in languages:
++                stream = rec.create_stream()
++                stream.set_option("language", language)
++                stream.accept_waveform(16000, np.ones(20000, np.float32) * 0.1)
++                streams.append((stream, expected))
++            order = list(reversed(streams))
++            with ThreadPoolExecutor(max_workers=2) as pool:
++                actual = list(pool.map(lambda item: self.finish(rec, item[0]), order))
++            self.assertEqual(actual, [expected for _, expected in order])
++
++    def test_metadata_alias_and_explicit_auto_id(self):
++        for alias_only in (True, False):
++            with self.subTest(
++                alias_only=alias_only
++            ), tempfile.TemporaryDirectory() as d:
++                directory = Path(d)
++                create_models(directory, True)
++                model = onnx.load(directory / "encoder.onnx")
++                for prop in model.metadata_props:
++                    if prop.key == "prompt_dictionary":
++                        if alias_only:
++                            prop.key = "language_prompt_ids"
++                        else:
++                            prop.value = json.dumps({"en": 0, "de": 1, "fr": 2})
++                onnx.save(model, directory / "encoder.onnx")
++                rec = self.create_recognizer(directory)
++                stream = rec.create_stream()
++                stream.set_option("language", "fr" if alias_only else "")
++                stream.accept_waveform(16000, np.ones(20000, np.float32) * 0.1)
++                self.assertEqual(
++                    self.finish(rec, stream), "fr" if alias_only else "auto"
++                )
++
++    def test_final_window_keeps_capacity_after_reset(self):
++        with tempfile.TemporaryDirectory() as d:
++            directory = Path(d)
++            create_models(directory, True, window_length=True)
++            rec = self.create_recognizer(directory)
++            stream = rec.create_stream()
++            stream.set_option("language", "auto")
++            # Reach full left context, then leave a short chunk plus look-ahead.
++            stream.accept_waveform(16000, np.ones(130160, np.float32) * 0.1)
++            while rec.is_ready(stream):
++                rec.decode_stream(stream)
++            rec.reset(stream)
++            stream.set_option("language", "en")
++            self.assertEqual(self.finish(rec, stream), "en")
++
+     def test_partial_hop_after_complete_step(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory)
++            create_models(directory, False)
+             rec = self.create_recognizer(directory)
+             stream = rec.create_stream()
+             stream.accept_waveform(16000, np.ones(112 * 160 + 1, np.float32) * 0.1)
+@@ -282,7 +364,7 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+     def test_final_slice_with_partial_hop(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory)
++            create_models(directory, False)
+             encoder = onnx.load(directory / "encoder.onnx")
+             # Frame 83 lies beyond all regular seven-frame center slices.
+             # A partial-hop EOF shifts left context from frame 77 to frame 76,
+@@ -316,9 +398,10 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+     def test_reset_retains_predictor_context(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory, window_length=True)
++            create_models(directory, True, window_length=True)
+             rec = self.create_recognizer(directory)
+             stream = rec.create_stream()
++            stream.set_option("language", "fr")
+             stream.accept_waveform(16000, np.ones(20000, np.float32) * 0.1)
+             while rec.is_ready(stream):
+                 rec.decode_stream(stream)
+@@ -329,7 +412,7 @@ class TestOnlineUnifiedRecognizer(unittest.TestCase):
+     def test_reset_retains_recurrent_states(self):
+         with tempfile.TemporaryDirectory() as d:
+             directory = Path(d)
+-            create_models(directory, window_length=True)
++            create_models(directory, False, window_length=True)
+             encoder = onnx.load(directory / "encoder.onnx")
+             for value in encoder.graph.initializer:
+                 if value.name == "capacity":
+-- 
+2.47.3
+

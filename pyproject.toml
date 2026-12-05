@@ -1,0 +1,55 @@
+[project]
+name = "stt"
+version = "0.1.0"
+description = "Push-to-talk dictation for Linux: a remote OpenAI-compatible server or a local model"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "bigbatmanorg" }]
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "dbus-fast>=5.2.0 ; sys_platform == 'linux'",
+    "neutralino-python>=0.1.0",
+    "numpy>=1.26",
+    # Own patched build (packaging/sherpa-onnx/): PyPI 2.0.3 cannot run the local model.
+    "sherpa-onnx @ https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl#sha256=717da528a11b868fd39d32049e31d7291f9523182ee712f96d66a3c5cb3b4c74 ; sys_platform == 'linux'",
+    "sounddevice>=0.5.6",
+    "websockets>=15",
+    "zstandard>=0.23",
+]
+
+[project.urls]
+Homepage = "https://github.com/bigbatmanorg/STT"
+
+[project.scripts]
+stt = "stt.app:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# Flat layout: the package sits next to app.py, the neutralino entry script,
+# because neutralino build ships only modules next to the entry.
+module-name = "stt"
+module-root = ""
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# dbus-fast takes D-Bus signatures ("a{sv}") as annotations.
+"tests/test_portal.py" = ["F722", "F821"]
