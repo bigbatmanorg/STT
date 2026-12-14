@@ -2,13 +2,17 @@
 
 import json
 import os
+import sys
 import threading
+import types
 
 import pytest
 
 from stt import AppError, mics
 from stt.recorder import Recorder
 
+# The fake `parec` is a script with a #! line; Windows never uses this backend.
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="Linux code path")
 SOURCES = [
     {
         "name": "alsa_output.hdmi.monitor",
@@ -69,6 +73,7 @@ def fake_parec(tmp_path, monkeypatch):
     return tmp_path
 
 
+@linux_only
 def test_recorder_records_from_the_chosen_source_through_parec(fake_parec):
     rec = Recorder(sd=mics.PulseBackend("alsa_input.usb"))
     heard = threading.Event()
@@ -84,6 +89,7 @@ def test_recorder_records_from_the_chosen_source_through_parec(fake_parec):
     assert not rec.active
 
 
+@linux_only
 def test_parec_ending_by_itself_reports_a_lost_device(tmp_path, monkeypatch):
     script = tmp_path / "parec"
     script.write_text("#!/bin/sh\nhead -c 3200 /dev/zero\n")
@@ -117,7 +123,9 @@ class FakeSd:
         self.opened.append(("open", settings["device"]))
 
 
-def test_portaudio_backend_opens_the_named_device():
+def test_portaudio_backend_opens_the_named_device(monkeypatch):
+    monkeypatch.setattr(mics.sys, "platform", "linux")
+    monkeypatch.setattr(mics, "_stream", None)
     sd = FakeSd()
     chosen = mics.PortAudioBackend(sd, "USB Mic")
     assert chosen.query_devices(kind="input") == {"device": 1, "kind": "input"}
@@ -127,3 +135,68 @@ def test_portaudio_backend_opens_the_named_device():
     assert sd.opened == [("check", 1), ("open", 1), ("open", None)]
     with pytest.raises(AppError, match="not connected"):
         mics.PortAudioBackend(sd, "HDMI").query_devices()  # an output is not a microphone
+
+
+class WindowsSd:
+    """One microphone as PortAudio lists it on Windows (shortened from a real list)."""
+
+    CallbackStop = RuntimeError
+
+    def __init__(self):
+        self.restarts = 0
+        self.devices = [
+            ("Microsoft Sound Mapper - Input", 2),
+            ("Microphone Array (2- Realtek(R)", 4),  # MME cuts names
+            ("Primary Sound Capture Driver", 2),
+            ("Microphone Array (2- Realtek(R) Audio)", 4),
+            ("Speakers (2- Realtek(R) Audio)", 0),
+            ("Microphone Array (2- Realtek(R) Audio)", 2),
+            ("PC Speaker (Realtek HD Audio output with SST)", 2),
+        ]
+
+    def query_devices(self):
+        return [{"name": name, "max_input_channels": inputs} for name, inputs in self.devices]
+
+    def query_hostapis(self):
+        return [
+            {"name": "MME", "devices": [0, 1], "default_input_device": 1},
+            {"name": "Windows DirectSound", "devices": [2, 3, 4], "default_input_device": 2},
+            {"name": "Windows WASAPI", "devices": [5], "default_input_device": 5},
+            {"name": "Windows WDM-KS", "devices": [6], "default_input_device": 6},
+        ]
+
+    def _terminate(self):
+        self.restarts += 1
+
+    def _initialize(self):
+        pass
+
+    def RawInputStream(self, **settings):  # noqa: N802
+        return types.SimpleNamespace(closed=False, device=settings["device"])
+
+
+@pytest.fixture
+def windows_sd(monkeypatch):
+    sd = WindowsSd()
+    monkeypatch.setattr(mics.sys, "platform", "win32")
+    monkeypatch.setattr(mics, "_sounddevice", lambda: sd)
+    monkeypatch.setattr(mics, "_stream", None)
+    return sd
+
+
+def test_windows_lists_each_microphone_once(windows_sd):
+    name = "Microphone Array (2- Realtek(R) Audio)"
+    assert mics.list_microphones() == [mics.Microphone("", "System default"), mics.Microphone(name, name)]
+    assert mics.backend(name).RawInputStream().device == 3
+    with pytest.raises(AppError, match="not connected"):
+        mics.PortAudioBackend(windows_sd, "PC Speaker (Realtek HD Audio output with SST)")._device()
+
+
+def test_windows_reads_the_devices_again_but_never_during_a_recording(windows_sd):
+    stream = mics.backend("").RawInputStream()
+    assert windows_sd.restarts == 1 and stream.device is None
+    mics.list_microphones()  # "Refresh" while recording
+    assert windows_sd.restarts == 1
+    stream.closed = True
+    mics.list_microphones()
+    assert windows_sd.restarts == 2

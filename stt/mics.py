@@ -5,7 +5,11 @@ microphone chosen in the desktop's sound settings, Bluetooth headsets work, and 
 specific source can be chosen by name. (PortAudio sees only raw ALSA cards there: it
 recorded from the first card whatever the desktop's choice was.)
 
-Elsewhere (Windows, no sound server): PortAudio through ``sounddevice``.
+Elsewhere (Windows, no sound server): PortAudio through ``sounddevice``. On Windows it
+lists every microphone once per audio system (some names cut, some not microphones), so
+only the DirectSound ones are offered. It reads the devices once, when it starts; on
+Windows it is restarted before each use, so a microphone connected later is found and the
+default is the current one.
 
 A backend has the part of the ``sounddevice`` module the recorder uses:
 ``query_devices``, ``check_input_settings``, ``RawInputStream``, ``CallbackStop``.
@@ -90,9 +94,34 @@ def _sounddevice() -> Any:
     return sounddevice
 
 
-def _portaudio_inputs(sd: Any) -> list[str]:
-    names = [str(d["name"]) for d in sd.query_devices() if int(d["max_input_channels"]) > 0]
-    return list(dict.fromkeys(names))
+_portaudio_lock = threading.RLock()  # no restart while another thread uses PortAudio
+_stream: Any = None  # the last stream opened; PortAudio is never restarted under it
+
+
+def _rescan(sd: Any) -> None:
+    """Windows: restart PortAudio so that it reads the devices again (about 20 ms)."""
+    if sys.platform != "win32":
+        return
+    with _portaudio_lock:
+        if _stream is None or _stream.closed:
+            sd._terminate()
+            sd._initialize()
+
+
+def _portaudio_inputs(sd: Any) -> dict[str, int]:
+    """Microphone name -> PortAudio's device index."""
+    devices = list(enumerate(sd.query_devices()))
+    if sys.platform == "win32":
+        api = next((a for a in sd.query_hostapis() if a["name"] == "Windows DirectSound"), None)
+        if api is not None:
+            # Its default input is an alias of the system default, not a microphone.
+            own = set(api["devices"]) - {api["default_input_device"]}
+            devices = [(i, d) for i, d in devices if i in own]
+    found: dict[str, int] = {}
+    for index, device in devices:
+        if int(device["max_input_channels"]) > 0:
+            found.setdefault(str(device["name"]), index)
+    return found
 
 
 def list_microphones() -> list[Microphone]:
@@ -105,17 +134,20 @@ def list_microphones() -> list[Microphone]:
             default = ""
         label = next((m.label for m in mics if m.id == default), "")
         return [Microphone("", f"System default ({label})" if label else "System default"), *mics]
-    return [
-        Microphone("", "System default"),
-        *(Microphone(n, n) for n in _portaudio_inputs(_sounddevice())),
-    ]
+    sd = _sounddevice()
+    with _portaudio_lock:
+        _rescan(sd)
+        names = list(_portaudio_inputs(sd))
+    return [Microphone("", "System default"), *(Microphone(n, n) for n in names)]
 
 
 def backend(microphone: str) -> Any:
     """The capture backend for the stored choice ('' = system default)."""
     if sound_server():
         return PulseBackend(microphone)
-    return PortAudioBackend(_sounddevice(), microphone)
+    sd = _sounddevice()
+    _rescan(sd)
+    return PortAudioBackend(sd, microphone)
 
 
 def _missing(name: str) -> AppError:
@@ -237,16 +269,21 @@ class PortAudioBackend:
     def _device(self) -> int | None:
         if not self.name:
             return None
-        for index, dev in enumerate(self._sd.query_devices()):
-            if dev["name"] == self.name and int(dev["max_input_channels"]) > 0:
-                return index
-        raise _missing(self.name)
+        index = _portaudio_inputs(self._sd).get(self.name)
+        if index is None:
+            raise _missing(self.name)
+        return index
 
     def query_devices(self, kind: str = "input") -> Any:
-        return self._sd.query_devices(self._device(), kind)
+        with _portaudio_lock:
+            return self._sd.query_devices(self._device(), kind)
 
     def check_input_settings(self, **settings: Any) -> None:
-        self._sd.check_input_settings(device=self._device(), **settings)
+        with _portaudio_lock:
+            self._sd.check_input_settings(device=self._device(), **settings)
 
     def RawInputStream(self, **settings: Any) -> Any:  # noqa: N802
-        return self._sd.RawInputStream(device=self._device(), **settings)
+        global _stream
+        with _portaudio_lock:
+            _stream = self._sd.RawInputStream(device=self._device(), **settings)
+            return _stream
