@@ -335,3 +335,35 @@ Not verified (user check on the real desktop): the tray icon and its menu in Pla
 notification, the shortcut and paste with the new process (unchanged code), the real-time
 layout with a real engine, light theme, memory use over a day. Windows: nothing checked;
 no tray icon there yet.
+
+## 2026-12-14 — Tk version on Windows (code complete, not released)
+
+Machine: Windows 11 Pro, 1920×1080 at 150 %, dark mode, Python 3.14.10. The real app ran
+with a throwaway profile, a fake local server, the real microphone and a target window of
+the test's own.
+
+Worked unchanged: start, Settings, Ctrl+Alt+D, recording, paste with Czech letters, the
+status window keeps the focus in the target window, second start opens Settings, `stt quit`
+exits 0.
+
+| Problem found | Cause | Fix |
+| --- | --- | --- |
+| Windows blurred | Process not DPI aware, scale always 1.0 | `win32.enable_dpi_awareness`, `display_scale` from Windows |
+| No tray icon; errors only in the log | Not written for Windows | `stt/tray_windows.py` |
+| Light windows on a dark desktop | Setting was read by the Linux tray only | Read from the registry; dark title bar |
+| One microphone listed 11 times, also "PC Speaker" | PortAudio lists each device per audio system | DirectSound devices only |
+| Microphones connected later not found until a restart | PortAudio reads devices once | Restarted before each use, never while recording |
+| Settings partly under the taskbar | Windows' cascade placement | Centred in the work area |
+| 3 tests failed on Windows | Posix paths; fake `parec` is a `#!` script | Paths test made portable; the two `parec` tests run on Linux only |
+
+Evidence: `uv run pytest` 185 passed, 13 skipped (12 Linux-only, 1 needs the real model), ruff clean. Screenshots read: both Settings tabs, status window
+(recording, live words), tray menu. Explorer reports the icon's position
+(`Shell_NotifyIconGetRect`). Idle: 0.02–0.08 s CPU in 5 s, 70 MB. Bundle built
+(43.4 MB), unpacked and started with its own `pythonw.exe`: a real-time dictation with the
+microphone chosen by name against a fake server, text pasted, log written, exit code 0. First start after unpacking about 5 s, later 0.4–2.6 s.
+
+Not verified: the local model on Windows with Tk (needs the 0.64 GB download; unchanged
+code, its library loads); a real server; a notification seen on screen (Windows accepted
+it); connecting a microphone or changing the default while STT runs; a second monitor with
+another scale; `stt install` and `install.ps1` with Tk; Linux after these changes (the
+shared edits are in `app.py`, `mics.py`, `overlay.py`, `settings.py`).

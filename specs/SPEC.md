@@ -280,6 +280,7 @@ Linux first. What this changes in the sections above:
 5. Tray: our own StatusNotifierItem + DBusMenu with the icon sent as pixels; left click
    opens Settings. Notifications through `org.freedesktop.Notifications`.
 6. Light or dark follows the desktop (settings portal, read at start).
-7. Windows: Tk settings and status window should work unchanged, but there is no tray icon
-   and no notification there yet, and `packaging/bundle_windows.ps1` / `install.ps1` are
-   not verified with Tk. Release 0.2.0 stays the Windows release until that is done.
+7. Windows (done 2026-12-14): same windows, drawn at the display's scale; tray icon, menu
+   and notifications through `Shell_NotifyIcon`; light or dark from the Windows colour
+   setting. `install.ps1` still asks for WebView2, which release 0.2.0 needs: drop that
+   check with the first Tk release.

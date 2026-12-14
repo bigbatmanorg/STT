@@ -9,7 +9,8 @@ engine, no Node.js. (Until 2026-12-14 the windows were Neutralino/WebKit.)
   the windows only through `Service.ui(fn)`.
 - `stt/settings.py` (settings window), `stt/overlay.py` (status window: level meter, live
   words), `stt/theme.py` (ttk style, light/dark), `stt/tray.py` (tray icon as
-  StatusNotifierItem + DBusMenu, notifications, the desktop's dark setting; Linux).
+  StatusNotifierItem + DBusMenu, notifications, the desktop's dark setting; Linux),
+  `stt/tray_windows.py` (the same for Windows, ctypes).
 - `stt/icon.py` — the microphone icon, drawn in code: tray (colour = state), windows, menu entry.
 - `stt/controller.py` — idle → recording → transcribing state machine (no UI, no I/O).
 - `stt/mics.py` — microphone list and capture backends (`parec` with PipeWire/PulseAudio,
@@ -31,7 +32,7 @@ uv sync                                   # install / update the venv
 uv run stt                                # run the app
 uv run pytest                             # tests (need dbus-daemon for test_portal.py, test_tray.py)
 packaging/bundle.sh                       # release bundle: dist/stt-linux-x86_64.tar.gz + SHA256SUMS
-powershell -File packaging\bundle_windows.ps1   # Windows (not verified since the move to Tk)
+powershell -File packaging\bundle_windows.ps1   # Windows: dist\stt-windows-x86_64.zip
 STT_TEST_MODEL_ROOT=<models dir> STT_TEST_CLIP=<speech.wav> uv run pytest tests/test_local.py  # real model
 uv run ruff format stt tests && uv run ruff check stt tests
 ```
@@ -66,6 +67,11 @@ uv run ruff format stt tests && uv run ruff check stt tests
   is checked against the list first.
 - 2026-12-14: The status window is an override-redirect X window: KWin never focuses it
   (checked on a headless KWin), so the earlier "hide before paste" rule is not needed.
+- 2026-12-14: Windows with Tk. Tray and notifications through `Shell_NotifyIcon`
+  (`stt/tray_windows.py`). The process is system DPI aware: without it Windows enlarged a
+  100 % picture (blurred at 150 %). Microphones: only PortAudio's DirectSound devices (one
+  microphone was listed 11 times), and PortAudio is restarted before each use (~20 ms)
+  because it reads the devices only once.
 - 2026-12-14: Entries below about Neutralino (profile `custom`, `os.setTray`, runtime
   download, `app.toml`, managed builds, `display_scale` for WebKit) describe releases up
   to 0.2.0 and no longer apply on this branch.

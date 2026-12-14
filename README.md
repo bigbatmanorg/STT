@@ -18,9 +18,9 @@ download, 1.4 GB on disk, about 1 GB of memory while loaded.
 Linux (KDE Plasma, Wayland or X11) and Windows 10/11 x64. The windows are plain Tk: no
 browser engine, about 60 MB of memory with a remote server (measured; the WebKit version peaked above 500 MB).
 
-> Branch `tk`: the windows were rewritten from Neutralino/WebKit to Tk and verified on
-> Linux only. On Windows the latest release (0.2.0, WebView2) is still the one to install;
-> the Tk version there has no tray icon yet and is untested.
+> Not released yet: the windows were rewritten from Neutralino/WebKit to Tk. The latest
+> release (0.2.0) still has the old windows and needs WebView2 on Windows; the Tk version
+> runs from source on both systems.
 
 ## Install (Linux)
 

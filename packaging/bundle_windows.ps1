@@ -6,7 +6,6 @@
 #
 # Same recipe as bundle.sh: uv's standalone CPython (relocatable, no venv), the locked
 # wheels with hashes, STT's own wheel. Needs uv and network.
-# Not run since the windows moved from Neutralino to Tk (2026-12-14): check before a release.
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 $PyVer = "3.14.10"
