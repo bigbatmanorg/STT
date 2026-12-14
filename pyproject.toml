@@ -1,6 +1,6 @@
 [project]
 name = "stt"
-version = "0.2.0"
+version = "0.3.0"
 description = "Push-to-talk dictation for Linux and Windows: a remote OpenAI-compatible server or a local model"
 readme = "README.md"
 license = "MIT"

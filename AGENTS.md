@@ -39,7 +39,7 @@ uv run ruff format stt tests && uv run ruff check stt tests
 
 ## Rules for this project
 
-- Version is in `stt/__init__.py` and `pyproject.toml`: change them together
+- Version is in `stt/__init__.py`, `pyproject.toml`, `install.sh` and `install.ps1`: change them together
   (`tests/test_metadata.py` checks).
 - `requires-python` is `>=3.14,<3.15`: our sherpa-onnx wheel is cp314.
 - Tk is not thread-safe: touch widgets only on the main thread; from any other thread use
@@ -72,6 +72,11 @@ uv run ruff format stt tests && uv run ruff check stt tests
   100 % picture (blurred at 150 %). Microphones: only PortAudio's DirectSound devices (one
   microphone was listed 11 times), and PortAudio is restarted before each use (~20 ms)
   because it reads the devices only once.
+- 2026-12-14: Installers simplified (user decision): system packages, uv, `uv tool install`
+  of the release's wheel, `stt install`. One wheel for both systems; no bundles in releases
+  since 0.3.0 (`packaging/bundle*` still build them). Release = `uv build --wheel`, then
+  `gh release create vX dist/stt-X-py3-none-any.whl dist/SHA256SUMS`; publish it together
+  with the push, because the scripts on `master` name that version.
 - 2026-12-14: Entries below about Neutralino (profile `custom`, `os.setTray`, runtime
   download, `app.toml`, managed builds, `display_scale` for WebKit) describe releases up
   to 0.2.0 and no longer apply on this branch.

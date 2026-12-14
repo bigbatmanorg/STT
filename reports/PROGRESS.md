@@ -367,3 +367,17 @@ code, its library loads); a real server; a notification seen on screen (Windows 
 it); connecting a microphone or changing the default while STT runs; a second monitor with
 another scale; `stt install` and `install.ps1` with Tk; Linux after these changes (the
 shared edits are in `app.py`, `mics.py`, `overlay.py`, `settings.py`).
+
+## 2026-12-14 — Release 0.3.0 (Tk, both systems; uv installers)
+
+The user tested the Tk version on Linux (reported working) and asked for the release and
+for simpler installers.
+
+| Item | Evidence |
+| --- | --- |
+| `install.ps1` | Windows 11, throwaway profile, no uv on PATH: uv and STT installed, Start menu link and `Run` value written, STT started; run again while STT ran: quit, replaced, started; folder of a 0.2.0 bundle removed; uninstall left no process, link or `Run` value. Python download checked separately |
+| `install.sh` | Ran under `dash` with stand-in commands: all packages present, some missing, no apt, apt failing, uv missing, not Linux. The wheel's dependencies resolve for Linux x86_64, glibc 2.39 |
+
+Not verified: `install.sh` on a real Linux machine (the lab was not reachable from this PC:
+host key mismatch), an upgrade from 0.2.0 there, and Linux with the shared changes of the
+Windows check (the user tested Linux; which revision is not recorded).

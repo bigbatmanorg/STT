@@ -16,6 +16,11 @@ def test_package_version_matches_pyproject():
     assert "neutralino" not in " ".join(project["dependencies"])
 
 
+def test_installers_install_this_version():
+    assert f"\nVERSION={stt.VERSION}\n" in (ROOT / "install.sh").read_text()
+    assert f'\n$Version = "{stt.VERSION}"\n' in (ROOT / "install.ps1").read_text()
+
+
 def xdg(tmp_path):
     return {
         "HOME": str(tmp_path),

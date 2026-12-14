@@ -282,5 +282,7 @@ Linux first. What this changes in the sections above:
 6. Light or dark follows the desktop (settings portal, read at start).
 7. Windows (done 2026-12-14): same windows, drawn at the display's scale; tray icon, menu
    and notifications through `Shell_NotifyIcon`; light or dark from the Windows colour
-   setting. `install.ps1` still asks for WebView2, which release 0.2.0 needs: drop that
-   check with the first Tk release.
+   setting.
+8. Installers (2026-12-14, user decision): `install.sh` and `install.ps1` install the system
+   packages (Linux), uv, the release's wheel as a uv tool, and run `stt install`. This
+   replaces the release bundles of Milestone 1c.

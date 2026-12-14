@@ -18,52 +18,23 @@ download, 1.4 GB on disk, about 1 GB of memory while loaded.
 Linux (KDE Plasma, Wayland or X11) and Windows 10/11 x64. The windows are plain Tk: no
 browser engine, about 60 MB of memory with a remote server (measured; the WebKit version peaked above 500 MB).
 
-> Not released yet: the windows were rewritten from Neutralino/WebKit to Tk. The latest
-> release (0.2.0) still has the old windows and needs WebView2 on Windows; the Tk version
-> runs from source on both systems.
-
 ## Install (Linux)
 
 Needs an x86_64 machine with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or
-later) and a desktop with a systemd user session (KDE Plasma is tested). Three ways; each
-ends with STT running in the tray and its settings window open.
-
-**1. One command** (Debian and Ubuntu install the system libraries for you; it asks
-before using sudo):
+later) and a desktop with a systemd user session (KDE Plasma is tested).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bigbatmanorg/STT/master/install.sh | sh
 ```
 
-It downloads the latest release bundle, checks its SHA-256, unpacks it into
-`~/.local/share/stt/`, links `~/.local/bin/stt` and runs `stt install`. Run it again to
-update.
+The script installs the missing system packages (Debian/Ubuntu, with sudo; elsewhere it
+lists them), [uv](https://docs.astral.sh/uv/) if you do not have it, and STT with its own
+Python 3.14 as a uv tool. Then it runs `stt install`: menu entries and the background
+service, started now. Run it again to update; settings and the model are kept.
 
-**2. Download the bundle**: `stt-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/bigbatmanorg/STT/releases/latest) (about 70 MB; it carries
-its own Python). Unpack it where it should stay, then:
-
-```bash
-tar -xzf stt-linux-x86_64.tar.gz
-stt-*-linux-x86_64/stt install
-```
-
-**3. uv tool** ([uv](https://docs.astral.sh/uv/) installs the Python 3.14 STT needs):
-
-```bash
-uv tool install git+https://github.com/bigbatmanorg/STT@v0.2.0
-stt install
-```
-
-Update with
-`uv tool install --force git+https://github.com/bigbatmanorg/STT@<new tag>` and
-`stt install`.
-
-With ways 2 and 3 install the system libraries yourself. Debian/Ubuntu:
-
-```bash
-sudo apt install pulseaudio-utils x11-xserver-utils wl-clipboard xclip xdotool
-```
+By hand: copy the address of the `.whl` file in the
+[latest release](https://github.com/bigbatmanorg/STT/releases/latest), run
+`uv tool install --python 3.14 <address>`, then `stt install`.
 
 Other distributions: `pactl` and `parec` (PulseAudio tools; they also talk to PipeWire),
 `xrdb` and `xrandr`, and `wl-clipboard` with XWayland (Wayland) or `xclip` and `xdotool`
@@ -71,9 +42,8 @@ Other distributions: `pactl` and `parec` (PulseAudio tools; they also talk to Pi
 icon needs a StatusNotifierItem host: KDE Plasma has one, GNOME needs the AppIndicator
 extension.
 
-Uninstall: `stt uninstall` (service and menu entries), then delete the program:
-`rm -rf ~/.local/share/stt ~/.local/bin/stt` (way 1), the unpacked folder (2) or
-`uv tool uninstall stt` (3). Settings and the downloaded model stay in
+Uninstall: `stt uninstall` (service and menu entries), then `uv tool uninstall stt`.
+Settings and the downloaded model stay in
 `~/.config/io.github.bigbatmanorg.stt/` and `~/.local/share/io.github.bigbatmanorg.stt/`;
 delete those too to remove everything.
 
@@ -83,26 +53,20 @@ Python 3.14 and glibc 2.39.
 
 ## Install (Windows)
 
-Windows 10 or 11, 64-bit, with the WebView2 runtime (part of Windows 11). No administrator
-rights needed.
-
-**1. One command** in PowerShell:
+Windows 10 or 11, 64-bit. No administrator rights needed. In PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/bigbatmanorg/STT/master/install.ps1 | iex"
 ```
 
-It downloads the latest release bundle, checks its SHA-256, unpacks it into
-`%LOCALAPPDATA%\Programs\STT\` and runs `stt install`: a Start menu entry and start at
-sign-in, started now. Run it again to update.
+The script installs [uv](https://docs.astral.sh/uv/) if you do not have it and STT with its
+own Python 3.14 as a uv tool. Then it runs `stt install`: a Start menu entry and start at
+sign-in, started now. Run it again to update; settings and the model are kept.
 
-**2. Download the bundle**: `stt-windows-x86_64.zip` from the
-[latest release](https://github.com/bigbatmanorg/STT/releases/latest) (about 48 MB, with its
-own Python and window runtime). Unzip it where it should stay, then run `stt.cmd install`
-in that folder. `stt.cmd uninstall` removes the Start menu entry and the start at sign-in.
+Uninstall: `stt uninstall`, then `uv tool uninstall stt`.
 
-**3. From source** with `uv` (fetches Python 3.14 and our Windows build of the speech
-runtime): `git clone https://github.com/bigbatmanorg/STT`, then `uv sync`, `uv run stt`.
+From source (both systems): `git clone https://github.com/bigbatmanorg/STT`, `uv sync`,
+`uv run stt`.
 
 The shortcut is Ctrl+Alt+D; choose another one in Settings > Shortcut (keys Windows already
 uses, such as Win+H, are taken over while STT runs). The model is stored
