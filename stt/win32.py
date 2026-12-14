@@ -1,4 +1,4 @@
-"""Windows: clipboard, paste keystroke, global hotkey and message box (ctypes, user32).
+"""Windows: display scale, clipboard, paste keystroke, global hotkey, message box (ctypes).
 
 Imported only on Windows (``ctypes.WinDLL`` does not exist elsewhere).
 """
@@ -30,6 +30,8 @@ WM_QUIT = 0x0012
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 MB_OK, MB_ICONWARNING = 0x0, 0x30
 ERROR_HOTKEY_ALREADY_REGISTERED = 1409
+SPI_GETWORKAREA = 0x30
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_INSERT = 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x2D
 EXTENDED_KEYS = {VK_INSERT}
@@ -114,11 +116,48 @@ user32.PeekMessageW.argtypes = [
 ]
 user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.PostThreadMessageW.restype = wintypes.BOOL
+user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.LPVOID, wintypes.UINT]
+user32.SystemParametersInfoW.restype = wintypes.BOOL
+user32.GetDpiForSystem.restype = wintypes.UINT
 user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
 
 
 def _error(what: str) -> AppError:
     return AppError(f"{what} failed: {ctypes.FormatError(ctypes.get_last_error()).strip()}")
+
+
+# ------------------------------------------------------------------ display
+
+
+def enable_dpi_awareness() -> None:
+    """Draw in real pixels; otherwise Windows enlarges a 100 % picture, which is blurred.
+    System-wide scale: on a second monitor with another scale Windows still resizes."""
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(1)  # refused when already set
+    except OSError as exc:
+        log.warning("display scaling: %s", exc)
+
+
+def system_scale() -> float:
+    """1.5 at 150 %; 1.0 for a process that is not DPI aware."""
+    return max(1.0, user32.GetDpiForSystem() / 96)
+
+
+def work_area() -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the primary monitor without the taskbar."""
+    area = wintypes.RECT()
+    if not user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(area), 0):
+        raise _error("Reading the screen size")
+    return area.left, area.top, area.right - area.left, area.bottom - area.top
+
+
+def dark_title_bar(hwnd: int) -> None:
+    """Windows 10 2004 or later; older versions refuse it and keep the light bar."""
+    on = ctypes.c_int(1)
+    dwmapi = ctypes.WinDLL("dwmapi")
+    dwmapi.DwmSetWindowAttribute(
+        wintypes.HWND(hwnd), DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(on), ctypes.sizeof(on)
+    )
 
 
 # ------------------------------------------------------------------ clipboard

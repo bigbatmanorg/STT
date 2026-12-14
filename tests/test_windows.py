@@ -2,6 +2,7 @@
 named-pipe channel, start at sign-in. Real Win32 tests run on Windows only."""
 
 import secrets
+import subprocess
 import sys
 import time
 import types
@@ -12,6 +13,18 @@ from stt import AppError, hotkey, ipc
 from stt.config import Config, clean, load, save, validate
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows API")
+
+
+@windows_only
+def test_display_scale_and_work_area():
+    """In a process of its own: DPI awareness cannot be taken back."""
+    code = (
+        "from stt import win32, overlay; before = overlay.display_scale({}); win32.enable_dpi_awareness();"
+        "print(before, overlay.display_scale({}) == win32.user32.GetDpiForSystem() / 96, *win32.work_area())"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    before, scaled, _x, _y, width, height = done.stdout.split()
+    assert (before, scaled) == ("1.0", "True") and int(width) > 0 and int(height) > 0
 
 
 # ------------------------------------------------------------------ shortcut text

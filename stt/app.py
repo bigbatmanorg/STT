@@ -88,6 +88,13 @@ class Service:
             from .tray import Tray
 
             self.tray = Tray(self.handle)
+        elif sys.platform == "win32":
+            from . import win32
+            from .tray_windows import WindowsTray
+
+            win32.enable_dpi_awareness()  # before the first window (the tray has one)
+            self.tray = WindowsTray(self.handle)
+        if self.tray is not None:
             self.tray.start()
             self.tray.ready.wait(3)  # also tells light or dark
         try:

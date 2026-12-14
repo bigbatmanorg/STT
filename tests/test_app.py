@@ -1,6 +1,8 @@
 """Service helpers and the settings window with a stub service (windows never shown)."""
 
+import sys
 import threading
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -21,17 +23,27 @@ def test_mode_label_names_the_saved_mode():
     assert mode_label(Config(source="local", realtime=True)) == "Local model · real-time"
 
 
-def test_paths_are_where_earlier_releases_kept_them(tmp_path):
-    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg"), "XDG_DATA_HOME": "relative"}
+def test_paths_are_where_earlier_releases_kept_them():
+    env = {"HOME": "/home/u", "XDG_CONFIG_HOME": "/cfg", "XDG_DATA_HOME": "relative"}
     paths = AppPaths("app.id", env=env, platform="linux")
-    assert paths.location("config") == tmp_path / "cfg/app.id"
-    assert paths.location("data") == tmp_path / ".local/share/app.id"  # relative XDG value ignored
-    assert paths.location("log") == tmp_path / ".local/state/app.id/log"
-    assert models_dir(paths) == tmp_path / ".local/share/app.id/models"
-    assert paths.config_dir.is_dir()
+
+    def where(kind):
+        return PurePosixPath(paths.location(kind).as_posix())
+
+    assert where("config") == PurePosixPath("/cfg/app.id")
+    assert where("data") == PurePosixPath("/home/u/.local/share/app.id")  # relative XDG value ignored
+    assert where("log") == PurePosixPath("/home/u/.local/state/app.id/log")
     win = AppPaths("app.id", env={"APPDATA": r"C:\R", "LOCALAPPDATA": r"C:\L"}, platform="win32")
     assert str(win.location("config")).replace("\\", "/").endswith("R/app.id/config")
     assert str(win.location("cache")).replace("\\", "/").endswith("L/app.id/cache")
+
+
+def test_folders_are_created_and_the_model_folder_is_per_platform(tmp_path):
+    names = ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA")
+    paths = AppPaths("app.id", env={name: str(tmp_path / name) for name in names})
+    assert paths.config_dir.is_dir() and tmp_path in paths.config_dir.parents
+    want = "LOCALAPPDATA/app.id/models" if sys.platform == "win32" else "XDG_DATA_HOME/app.id/models"
+    assert models_dir(paths) == tmp_path / want
 
 
 class StubService:

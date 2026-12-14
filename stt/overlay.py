@@ -14,6 +14,7 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Mapping
@@ -68,11 +69,16 @@ def format_elapsed(seconds: float) -> str:
 
 
 def display_scale(env: Mapping[str, str], run: Callable[..., Any] = subprocess.run) -> float:
-    """Scale of the X display (Xft.dpi / 96), 1.0 when unknown.
+    """Scale of the display (X: Xft.dpi / 96), 1.0 when unknown.
 
     KDE with "apply scaling themselves" for XWayland sets Xft.dpi (144 at 150 %) and
     leaves window sizes in device pixels: sizes and fonts are multiplied by this.
+    Windows: the scale of the primary display.
     """
+    if sys.platform == "win32":
+        from .win32 import system_scale
+
+        return system_scale()
     exe = shutil.which("xrdb", path=env.get("PATH"))
     if not env.get("DISPLAY") or exe is None:
         return 1.0

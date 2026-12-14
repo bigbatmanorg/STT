@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+import sys
 import threading
 import tkinter as tk
 import wave
@@ -13,7 +14,7 @@ from dataclasses import replace
 from tkinter import ttk
 from typing import TYPE_CHECKING, Any
 
-from . import APP_ID, APP_NAME, VERSION, AppError, icon, mics
+from . import APP_ID, APP_NAME, VERSION, AppError, icon, mics, theme
 from .config import Config, clean, validate
 from .engines import DownloadStatus
 from .shortcut import WindowsShortcut
@@ -81,6 +82,22 @@ class SettingsWindow:
         self.set_status(service.status)
         self.set_model(service.model_status)
         self.set_shortcut(service.shortcut_text)
+        if sys.platform == "win32":
+            self._place_on_windows()
+
+    def _place_on_windows(self) -> None:
+        """Centred above the taskbar: Windows' own cascade puts a window this tall
+        partly under it. Dark title bar with the dark style."""
+        from . import win32
+
+        self.top.update_idletasks()
+        x, y, width, height = win32.work_area()
+        title_bar = self.px(32)
+        left = x + (width - self.top.winfo_reqwidth()) // 2
+        top = y + max(0, (height - self.top.winfo_reqheight() - title_bar) // 2)
+        self.top.geometry(f"+{left}+{top}")
+        if self.palette is theme.DARK:
+            win32.dark_title_bar(int(self.top.wm_frame(), 16))
 
     def px(self, n: float) -> int:
         return round(n * self.scale)
