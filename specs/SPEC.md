@@ -29,9 +29,9 @@ clipboard and pasted into the input that had focus.
 | --- | --- | --- |
 | Shortcut | XDG GlobalShortcuts portal, one click in Settings; fallback: bind `stt toggle` | Global hotkey registered by the service |
 | Service | systemd user unit `stt.service` (`stt install`) | Startup-folder entry |
-| Tray, settings window | Neutralino (`os.setTray`, `neutralino.ui` form) | same |
-| Status window | Second Neutralino window, always on top, frameless, centred; on Wayland via XWayland (disabled without it) | same (focus behaviour to verify) |
-| Recording | `sounddevice` (PortAudio), 16-bit PCM WAV in memory | same |
+| Tray, settings window | Since 2026-12-14: tray = StatusNotifierItem + DBusMenu over D-Bus (`stt/tray.py`), settings = Tk/ttk (`stt/settings.py`). Before: Neutralino | Tk settings; tray not done yet |
+| Status window | Since 2026-12-14: Tk override-redirect window (never focused), bottom centre of the primary monitor; X11 or XWayland. Before: second Neutralino window | same (to verify) |
+| Recording | Since 2026-12-14: `parec` (PipeWire/PulseAudio source chosen in Settings, default = the desktop's), PortAudio only without a sound server; 16-bit PCM WAV in memory | `sounddevice` (PortAudio) |
 | Transcription | `urllib` multipart POST | same |
 | Clipboard | Wayland `wl-copy`; X11 `xclip` or `xsel` | Win32 clipboard |
 | Paste | Wayland: XDG RemoteDesktop portal (asks once); X11: `xdotool` | `SendInput` |
@@ -257,3 +257,29 @@ Changes made during implementation (with reasons):
 - Local model on Windows: `%LOCALAPPDATA%\<id>\models` (the data folder roams).
 - Runtime: own Windows build of the same patched sherpa-onnx (`build_wheel.ps1`),
   release `runtime-sherpa-onnx-2.0.3-win-p1`, pinned by URL and SHA-256.
+
+## 2026-12-14 — Tk user interface (branch `tk`; replaces Neutralino)
+
+User decision: the app was over-engineered and unreliable (lag, hangs, wrong microphone);
+keep all four recognition modes and the tray icon, make the windows plain Python Tk/ttk,
+Linux first. What this changes in the sections above:
+
+1. No window runtime: `neutralino-python`, `app.toml`, the `app.py` entry script,
+   `requirements.in/.txt`, the managed build and the WebKitGTK / AppIndicator system
+   libraries are gone. ID, name and version live in `stt/__init__.py` (+ version in
+   `pyproject.toml`). The bundle is Python (with Tcl/Tk) + wheels + launcher.
+2. One process, one Tk main loop. Other threads reach the windows only through
+   `Service.ui` (a queue emptied every 20 ms).
+3. Microphone: a setting (`Config.microphone`, '' = system default). With PipeWire or
+   PulseAudio the audio comes from `parec`; a chosen microphone that is not connected is an
+   error, never a silent fall-back to another one. Cause of the old fault: PortAudio saw
+   only raw ALSA cards and always recorded from the first one, whatever the desktop's
+   default was, and could not see Bluetooth microphones.
+4. Status window: never takes focus (override-redirect), so it need not hide before the
+   paste; one window resized per dictation for the real-time layout.
+5. Tray: our own StatusNotifierItem + DBusMenu with the icon sent as pixels; left click
+   opens Settings. Notifications through `org.freedesktop.Notifications`.
+6. Light or dark follows the desktop (settings portal, read at start).
+7. Windows: Tk settings and status window should work unchanged, but there is no tray icon
+   and no notification there yet, and `packaging/bundle_windows.ps1` / `install.ps1` are
+   not verified with Tk. Release 0.2.0 stays the Windows release until that is done.

@@ -6,6 +6,7 @@
 - ``<APP_ID>.toggle.desktop``: "STT: Start/stop dictation", the entry to bind a
   global shortcut to (KDE: System Settings > Keyboard > Shortcuts > Add New >
   Application).
+- ``<APP_ID>.png``: the icon of both entries, in the user's icon theme folder.
 - ``stt.service``: starts STT with the graphical session.
 
 Nothing needs root.
@@ -19,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import APP_ID, APP_NAME, LEGACY_APP_IDS, AppError
+from . import APP_ID, APP_NAME, LEGACY_APP_IDS, AppError, icon
 from . import install_windows as windows
 
 UNIT = "stt.service"
@@ -37,6 +38,7 @@ def locations(env: dict[str, str] | None = None) -> dict[str, Path]:
     return {
         "entry": apps / f"{APP_ID}.desktop",
         "toggle": apps / f"{APP_ID}.toggle.desktop",
+        "icon": data / "icons/hicolor/256x256/apps" / f"{APP_ID}.png",
         "unit": config / "systemd/user" / UNIT,
     }
 
@@ -45,25 +47,6 @@ def legacy_entries(env: dict[str, str] | None = None) -> list[Path]:
     """Desktop entries an earlier app ID left behind (the unit name never changed)."""
     apps = locations(env)["entry"].parent
     return [apps / f"{old}{suffix}" for old in LEGACY_APP_IDS for suffix in (".desktop", ".toggle.desktop")]
-
-
-def ensure_runtime() -> str:
-    """The pinned Neutralino window runtime: the bundle's ($NEUTRALINO_RUNTIME), the
-    cached one, or downloaded once (2.9 MB, SHA-256 pinned by neutralino-python)."""
-    from neutralino import runtime
-    from neutralino.errors import NeutralinoError
-
-    try:
-        return f"window runtime: {runtime.resolve_binary().path}"
-    except runtime.RuntimeIntegrityError:
-        pass
-    try:
-        info = runtime.install()
-    except (NeutralinoError, OSError) as exc:
-        raise AppError(
-            f"Cannot install the window runtime: {exc}. Check the network connection and run 'stt install' again."
-        ) from exc
-    return f"downloaded the window runtime to {info.path}"
 
 
 def launcher() -> list[str]:
@@ -114,7 +97,7 @@ def render_entry(argv: list[str], name: str, comment: str) -> str:
             f"Name={name}",
             f"Comment={comment}",
             f"Exec={_exec(argv)}",
-            "Icon=audio-input-microphone",
+            f"Icon={APP_ID}",
             "Terminal=false",
             "Categories=Utility;Accessibility;",
             "StartupNotify=false",
@@ -143,10 +126,10 @@ def render_unit(argv: list[str]) -> str:
     )
 
 
-def _write(path: Path, text: str) -> None:
+def _write(path: Path, content: str | bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_bytes(content.encode() if isinstance(content, str) else content)
     tmp.chmod(0o644)
     tmp.replace(path)
 
@@ -177,6 +160,7 @@ def install(
         if path.exists():
             path.unlink()
             report.append(f"removed {path} (earlier app ID)")
+    _write(loc["icon"], icon.png(icon.BLUE, 256))
     # Starting STT while it runs opens the running instance's settings.
     _write(loc["entry"], render_entry(argv, APP_NAME, "Dictation settings"))
     _write(

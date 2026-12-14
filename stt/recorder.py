@@ -18,7 +18,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
-from . import AppError
+from . import AppError, mics
 
 SAMPLE_WIDTH = 2  # int16
 MAX_BYTES = 24 * 1024 * 1024  # OpenAI accepts uploads up to 25 MB
@@ -58,17 +58,6 @@ def level_of(block: bytes) -> float:
     return min(1.0, max(0.0, (db - LEVEL_FLOOR_DB) / -LEVEL_FLOOR_DB))
 
 
-def _sounddevice() -> Any:
-    try:
-        import sounddevice
-    except (ImportError, OSError) as exc:
-        raise AppError(
-            "The audio library PortAudio is not available. "
-            "On Debian/Ubuntu install it with: sudo apt install libportaudio2"
-        ) from exc
-    return sounddevice
-
-
 def wav_bytes(pcm: bytes, rate: int, channels: int) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -80,7 +69,8 @@ def wav_bytes(pcm: bytes, rate: int, channels: int) -> bytes:
 
 
 class Recorder:
-    """One recording at a time from the system default input device.
+    """One recording at a time from ``microphone`` ('' = the system default; see
+    ``stt/mics.py``).
 
     ``on_stop`` is called once, on a separate thread, when the recording ends by
     itself: ``"limit"`` (size or time limit) or ``"device"`` (device lost).
@@ -106,6 +96,7 @@ class Recorder:
         self._feeder: threading.Thread | None = None
         self.rate = 0
         self.channels = 0
+        self.microphone = ""  # the stored choice; read when a recording starts
 
     @property
     def active(self) -> bool:
@@ -114,6 +105,8 @@ class Recorder:
     def _format(self, sd: Any) -> tuple[int, int]:
         try:
             info = sd.query_devices(kind="input")
+        except AppError:
+            raise
         except Exception as exc:
             raise AppError("No microphone was found. Connect one and try again.") from exc
         native = int(info["default_samplerate"])
@@ -137,7 +130,7 @@ class Recorder:
         words spoken before that are lost."""
         if self.active:
             raise AppError("A recording is already running.")
-        sd = self._sd or _sounddevice()
+        sd = self._sd or mics.backend(self.microphone)
         self.rate, self.channels = self._format(sd)
         with self._lock:
             self._chunks, self._size, self._ended = [], 0, ""

@@ -305,3 +305,33 @@ separate clone at `6b7093c` (the live checkout and running service were not touc
 Not verified: a Windows machine without Visual Studio (inspection only); `install.ps1` from
 the real download URL (the assets it fetches were checked, the script ran only from a local
 folder); installing the Linux bundle with `install.sh` (bundle unpacked and imported only).
+
+## 2026-12-14 — Tk rewrite of the windows (branch `tk`, Linux; user test pending)
+
+User report: the app gets stuck, is laggy, cannot choose the microphone properly; wish:
+plain Python with well-styled ttk. Decisions (asked): keep all four modes, keep a tray
+icon, Linux first.
+
+Found on the user's machine before changing anything:
+
+| Problem | Cause (evidence) |
+| --- | --- |
+| Wrong / no microphone | PortAudio lists only ALSA cards; "default" = first card (eMeet USB), not PipeWire's default; Bluetooth source absent. Journal after boot: "No microphone was found" twice |
+| Heavy, laggy | Two WebKit windows: journal "522.1M memory peak" for the service; meter redrawn through RPC |
+| Stuck at stop | Journal: `StartupError: application is not started` in a notify thread, then "Fatal Python error … at interpreter shutdown", core dump |
+
+Done:
+
+| Item | Evidence |
+| --- | --- |
+| Tk settings window, status window, tray, notifications; Neutralino removed (dependency, `app.toml`, `app.py`, runtime download, exported skills) | `stt/app.py` + `stt/overlay.py` (1,184 lines on Neutralino) became `app.py`, `settings.py`, `overlay.py`, `tray.py`, `theme.py` on Tk; `uv run pytest`: 183 passed, 11 skipped (10 Windows-only, 1 needs the real model) |
+| Microphone choice (`stt/mics.py`) | Private headless KWin + fake server: setting "Ryzen HD Audio … Analog" → `pactl list source-outputs` shows STT on source 61 (that microphone), default → 60; WAV of the dictation reached the server; clean exit code 0 |
+| Status window | Screenshots on the headless KWin at 150 %: recording (meter, timer) and transcribing; `Override Redirect State: yes`; placed bottom centre |
+| Settings window | Screenshots (dark, 150 %): both tabs; unit tests: builds in every model state, Save validates and stores, microphone kept across refresh |
+| Linux bundle (`packaging/bundle.sh`, no runtime step) | Built: 70 MB. Unpacked and run on the headless KWin from the bundle's own Python: three dictations to the fake server, 60 MB resident memory, 3 threads when idle, exit code 0 |
+| Tray | Fake tray host on a private bus: registration, icon pixels, tooltip, menu layout, clicks, notifications |
+
+Not verified (user check on the real desktop): the tray icon and its menu in Plasma, the
+notification, the shortcut and paste with the new process (unchanged code), the real-time
+layout with a real engine, light theme, memory use over a day. Windows: nothing checked;
+no tray icon there yet.

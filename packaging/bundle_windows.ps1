@@ -1,11 +1,12 @@
-# Build the Windows bundle: a folder with its own Python, every dependency and the window
-# runtime, packed as dist\stt-windows-x86_64.zip (its line is added to dist\SHA256SUMS).
+# Build the Windows bundle: a folder with its own Python (with Tk) and every dependency,
+# packed as dist\stt-windows-x86_64.zip (its line is added to dist\SHA256SUMS).
 # Extract anywhere and run stt.cmd install (install.ps1 does both).
 #
 #   powershell -ExecutionPolicy Bypass -File packaging\bundle_windows.ps1
 #
 # Same recipe as bundle.sh: uv's standalone CPython (relocatable, no venv), the locked
-# wheels with hashes, STT's own wheel, the pinned Neutralino runtime. Needs uv and network.
+# wheels with hashes, STT's own wheel. Needs uv and network.
+# Not run since the windows moved from Neutralino to Tk (2026-12-14): check before a release.
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 $PyVer = "3.14.10"
@@ -47,22 +48,15 @@ Remove-Item -Force -ErrorAction SilentlyContinue "$B\python\Lib\site-packages\st
 # Bytecode records the folder it was compiled in; Python recompiles on the user's machine.
 Get-ChildItem $B -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 
-# 3. The pinned window runtime (installed and hash-checked by neutralino-python).
-$Rt = (& $Py -I -B -c "from neutralino import runtime; print(runtime.install().path)").Trim()
-New-Item -ItemType Directory -Force "$B\runtime" | Out-Null
-Copy-Item $Rt "$B\runtime\"
-Copy-Item (Join-Path (Split-Path $Rt) "LICENSE.neutralinojs") "$B\runtime\"
-
-# 4. Launchers, licence, short readme. stt-launch.py is what "stt install" registers
+# 3. Launchers, licence, short readme. stt-launch.py is what "stt install" registers
 #    (run by pythonw.exe: no console window); stt.cmd is for a terminal.
 @'
-"""STT launcher for the Windows bundle: this folder's Python and window runtime."""
+"""STT launcher for the Windows bundle: this folder's Python."""
 
 import os
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-os.environ["NEUTRALINO_RUNTIME"] = os.path.join(here, "runtime", "neutralino-win_x64.exe")
 os.environ["STT_LAUNCHER"] = os.path.abspath(__file__)
 
 from stt.app import main  # noqa: E402
@@ -82,12 +76,12 @@ STT $Version for Windows 10/11 x64. https://github.com/bigbatmanorg/STT
   stt.cmd uninstall    remove them (then delete this folder)
 
 Keep this folder where it is after "install": STT runs from it. Shortcut: Ctrl+Alt+D
-(change it in Settings > Shortcut). Needs the WebView2 runtime (part of Windows 11).
-Bundled: CPython (PSF licence), Neutralinojs runtime (MIT, runtime\LICENSE.neutralinojs),
+(change it in Settings).
+Bundled: CPython with Tcl/Tk (PSF and Tcl/Tk licences),
 the Python packages in python\Lib\site-packages (each with its licence).
 "@ | Set-Content -Encoding ascii "$B\README.txt"
 
-# 5. Self-contained checks, then pack.
+# 4. Self-contained checks, then pack.
 if (Test-Path "$B\python\pyvenv.cfg") { throw "bundle Python is a venv" }
 Invoke-Checked $Py @("-I", "-B", "-c", "import sys; p = sys.argv[1]; assert sys.prefix == sys.base_prefix and sys.prefix.startswith(p), sys.prefix", $B)
 Invoke-Checked $Py @("-I", "-B", "$B\stt-launch.py", "--version")

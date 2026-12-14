@@ -10,11 +10,10 @@ from stt import legacy
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_package_metadata_matches_app_toml_and_pyproject():
-    app = tomllib.loads((ROOT / "app.toml").read_text())["app"]
+def test_package_version_matches_pyproject():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert (app["id"], app["name"], app["version"]) == (stt.APP_ID, stt.APP_NAME, stt.VERSION)
     assert project["version"] == stt.VERSION
+    assert "neutralino" not in " ".join(project["dependencies"])
 
 
 def xdg(tmp_path):

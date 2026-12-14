@@ -19,7 +19,7 @@ BASE=${STT_RELEASE_URL:-$REPO_URL/releases/latest/download}
 DEST=${XDG_DATA_HOME:-$HOME/.local/share}/stt
 BIN=$HOME/.local/bin
 ASSET=stt-linux-x86_64.tar.gz
-DEBIAN_PACKAGES="libportaudio2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 wl-clipboard xclip xdotool"
+DEBIAN_PACKAGES="pulseaudio-utils x11-xserver-utils wl-clipboard xclip xdotool"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'STT install: %s\n' "$*" >&2; exit 1; }

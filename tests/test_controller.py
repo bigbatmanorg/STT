@@ -167,7 +167,7 @@ def test_empty_text_is_not_pasted():
     h = Harness(text="")
     h.cycle()
     assert h.desktop.calls == []
-    assert h.notes == ["No speech was recognized."]
+    assert h.notes == ["The server received the recording but returned no text."]
 
 
 def test_paste_failure_keeps_clipboard():

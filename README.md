@@ -15,7 +15,12 @@ is pasted once, at the end. The local model (NVIDIA Nemotron Labs Unified ASR 0.
 English and Czech, CPU, licence OpenMDW-1.1) is downloaded from Settings: 0.64 GB
 download, 1.4 GB on disk, about 1 GB of memory while loaded.
 
-Linux (KDE Plasma, Wayland or X11) and Windows 10/11 x64.
+Linux (KDE Plasma, Wayland or X11) and Windows 10/11 x64. The windows are plain Tk: no
+browser engine, about 60 MB of memory with a remote server (measured; the WebKit version peaked above 500 MB).
+
+> Branch `tk`: the windows were rewritten from Neutralino/WebKit to Tk and verified on
+> Linux only. On Windows the latest release (0.2.0, WebView2) is still the one to install;
+> the Tk version there has no tray icon yet and is untested.
 
 ## Install (Linux)
 
@@ -35,8 +40,8 @@ It downloads the latest release bundle, checks its SHA-256, unpacks it into
 update.
 
 **2. Download the bundle**: `stt-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/bigbatmanorg/STT/releases/latest) (about 80 MB; it carries
-its own Python and window runtime). Unpack it where it should stay, then:
+[latest release](https://github.com/bigbatmanorg/STT/releases/latest) (about 70 MB; it carries
+its own Python). Unpack it where it should stay, then:
 
 ```bash
 tar -xzf stt-linux-x86_64.tar.gz
@@ -50,18 +55,21 @@ uv tool install git+https://github.com/bigbatmanorg/STT@v0.2.0
 stt install
 ```
 
-`stt install` downloads the window runtime once (2.9 MB, checksum pinned). Update with
+Update with
 `uv tool install --force git+https://github.com/bigbatmanorg/STT@<new tag>` and
 `stt install`.
 
 With ways 2 and 3 install the system libraries yourself. Debian/Ubuntu:
 
 ```bash
-sudo apt install libportaudio2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 wl-clipboard xclip xdotool
+sudo apt install pulseaudio-utils x11-xserver-utils wl-clipboard xclip xdotool
 ```
 
-Other distributions: PortAudio, WebKitGTK 4.1, Ayatana AppIndicator (GTK 3), and
-`wl-clipboard` (Wayland) or `xclip` and `xdotool` (X11).
+Other distributions: `pactl` and `parec` (PulseAudio tools; they also talk to PipeWire),
+`xrdb` and `xrandr`, and `wl-clipboard` with XWayland (Wayland) or `xclip` and `xdotool`
+(X11). Without a sound server STT records through PortAudio (`libportaudio2`). The tray
+icon needs a StatusNotifierItem host: KDE Plasma has one, GNOME needs the AppIndicator
+extension.
 
 Uninstall: `stt uninstall` (service and menu entries), then delete the program:
 `rm -rf ~/.local/share/stt ~/.local/bin/stt` (way 1), the unpacked folder (2) or
@@ -105,8 +113,8 @@ running as administrator (a Windows rule); the text is still on the clipboard.
 
 ## Set up
 
-The settings window opens on first start. The badge at the top names the mode in use
-(green: ready; yellow: not set up yet). On the **Recognition** tab choose **Remote server**
+The settings window opens on first start. The line at the top shows the state (green:
+ready; yellow: not set up yet) and names the mode in use. On the **Recognition** tab choose **Remote server**
 or **Local model**; only the chosen source's settings are shown. For a server, fill in the
 API base URL (for example `https://api.openai.com/v1`), API key and model; for real-time,
 check **Real-time** and enter the server's real-time model. For the local model, press
@@ -114,7 +122,12 @@ check **Real-time** and enter the server's real-time model. For the local model,
 real-time choice takes effect only after **Save** (the window says so until then). Then
 press **Test**: it runs the chosen mode on one second of silence.
 
-Then open the **Shortcut** tab and press **Set up shortcut**. The desktop shows its own shortcut
+On the **Microphone and shortcut** tab choose the microphone. **System default** follows
+the microphone chosen in the desktop's sound settings; any other choice (USB, built-in,
+Bluetooth) is used whatever the desktop's default is. If the chosen one is not connected,
+dictation says so instead of recording from another microphone.
+
+On the same tab press **Set up shortcut**. The desktop shows its own shortcut
 dialog (suggested key: Ctrl+Alt+D); confirm or pick another key. This is needed once; the
 desktop keeps the shortcut. Without a portal (some desktops), bind any shortcut to the
 `stt toggle` command shown in Settings.
@@ -124,6 +137,8 @@ later pastes do not ask again.
 
 ## Use
 
+The icon is a microphone; in the tray its colour shows the state:
+
 | Tray icon | Meaning |
 | --- | --- |
 | blue | ready |
@@ -131,13 +146,14 @@ later pastes do not ask again.
 | red | recording: speak |
 | amber | transcribing |
 
-While recording and transcribing, a small window in the middle of the screen shows the
+Click the tray icon to open Settings; its menu starts and stops dictation and quits STT.
+
+While recording and transcribing, a small window at the bottom of the main screen shows the
 same state, with a live microphone level meter and a timer; in real-time modes it is a
 little taller and shows the newest recognized words instead of the meter. If real-time
 recognition fails during a dictation, the recording stops and the error is shown; nothing
-is pasted. It takes keyboard focus while
-it is shown and hides before the paste, so the text goes to the window you were typing in.
-On Wayland it needs XWayland; without it the window is skipped.
+is pasted. It never takes keyboard focus, so
+the text goes to the window you were typing in. On Wayland STT's windows need XWayland.
 
 Errors appear as desktop notifications and in the tray menu. If paste fails, the text is
 still on the clipboard.
@@ -159,7 +175,6 @@ in plain text). Service log: `journalctl --user -u stt`.
 
 ```bash
 uv sync
-uv run neutralino runtime install
 uv run stt install          # registers this checkout's venv as the service
 uv run pytest
 packaging/bundle.sh         # dist/stt-linux-x86_64.tar.gz + SHA256SUMS
@@ -168,4 +183,4 @@ packaging/bundle.sh         # dist/stt-linux-x86_64.tar.gz + SHA256SUMS
 ## Licence
 
 MIT ([LICENSE](LICENSE)). The local model is NVIDIA's, under OpenMDW-1.1; the bundle
-includes CPython (PSF licence) and the Neutralinojs runtime (MIT).
+includes CPython with Tcl/Tk (PSF and Tcl/Tk licences).

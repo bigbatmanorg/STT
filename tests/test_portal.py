@@ -6,7 +6,6 @@ SelectDevices (restore token), Start (consent result), NotifyKeyboardKeycode.
 
 import asyncio
 import shutil
-import subprocess
 import threading
 
 import pytest
@@ -174,36 +173,6 @@ class FakePortal:
 
 # No <servicedir>: the default session config would auto-start the real
 # xdg-desktop-portal on the private bus (it did, and outlived the tests).
-BUS_CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:dir={dir}</listen>
-  <policy context="default">
-    <allow send_destination="*" eavesdrop="true"/>
-    <allow eavesdrop="true"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-"""
-
-
-@pytest.fixture
-def bus_address(monkeypatch, tmp_path):
-    config = tmp_path / "bus.conf"
-    config.write_text(BUS_CONFIG.format(dir=tmp_path))
-    proc = subprocess.Popen(
-        ["dbus-daemon", f"--config-file={config}", "--nofork", "--print-address"],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    address = proc.stdout.readline().strip()
-    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
-    yield address
-    proc.terminate()
-    proc.wait(5)
-
-
 def test_first_paste_asks_and_stores_token_then_reuses_session(bus_address, tmp_path):
     portal = FakePortal(bus_address)
     kb = RemoteDesktopKeyboard(tmp_path / "token")

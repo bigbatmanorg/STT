@@ -81,19 +81,6 @@ wheels = [
 ]
 
 [[package]]
-name = "neutralino-python"
-version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
-    { name = "websockets" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/45/28/b0121a7ac244bcde499a91d5ab6d845808e8b528e67b115430ba670dfdfa/neutralino_python-0.1.0.tar.gz", hash = "sha256:39f3cd827efd2c3ce8528486c9923e03d3377ba944ebf6525e0c66d6d90fd8b3", size = 2727323, upload-time = "2026-12-04T22:55:26.94Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/91/5124e6bcc7ac463d9deefab409ad0527d6a4424684d97a71db6960caed18/neutralino_python-0.1.0-py3-none-any.whl", hash = "sha256:8287b0a0dfa7574e8756ad8c5bc6cef6ed346a0133d66d758dc6e8437143414b", size = 3043427, upload-time = "2026-12-04T22:55:25.533Z" },
-]
-
-[[package]]
 name = "numpy"
 version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
@@ -243,7 +230,6 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "dbus-fast", marker = "sys_platform == 'linux'" },
-    { name = "neutralino-python" },
     { name = "numpy" },
     { name = "sherpa-onnx", version = "2.0.3", source = { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl" }, marker = "sys_platform == 'linux'" },
     { name = "sherpa-onnx", version = "2.0.3", source = { url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
@@ -261,7 +247,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dbus-fast", marker = "sys_platform == 'linux'", specifier = ">=5.2.0" },
-    { name = "neutralino-python", specifier = ">=0.1.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "sherpa-onnx", marker = "sys_platform == 'linux'", url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-p2/sherpa_onnx-2.0.3-cp314-cp314-manylinux_2_39_x86_64.whl" },
     { name = "sherpa-onnx", marker = "sys_platform == 'win32'", url = "https://github.com/bigbatmanorg/stt-models/releases/download/runtime-sherpa-onnx-2.0.3-win-p1/sherpa_onnx-2.0.3-cp314-cp314-win_amd64.whl" },
@@ -274,15 +259,6 @@ requires-dist = [
 dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-]
-
-[[package]]
-name = "tzdata"
-version = "2026.6"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e927215a224a880e1e84e826b64ba80a499e51c074d8/tzdata-2026.6.tar.gz", hash = "sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d", size = 201017, upload-time = "2026-10-28T09:57:09.137Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
 ]
 
 [[package]]

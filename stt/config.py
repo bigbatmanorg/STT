@@ -30,6 +30,7 @@ class Config:
     # Windows global shortcut (stt/hotkey.py). Added without a schema change: older
     # versions ignore unknown keys, and a missing key means the default.
     hotkey: str = hotkey.DEFAULT
+    microphone: str = ""  # a name from stt/mics.py; "" = the system default
 
 
 def validate(cfg: Config) -> dict[str, str]:
@@ -67,6 +68,7 @@ def clean(cfg: Config) -> Config:
     return replace(
         cfg,
         hotkey=keys,
+        microphone=cfg.microphone.strip(),
         base_url=cfg.base_url.strip(),
         api_key=cfg.api_key.strip(),
         model=cfg.model.strip(),

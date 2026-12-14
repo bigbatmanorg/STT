@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-# The same values are in app.toml (neutralino build) and pyproject.toml (version);
-# tests/test_metadata.py keeps them equal. They live here because an installed wheel
-# (`uv tool install`) has no app.toml.
+# The version is also in pyproject.toml; tests/test_metadata.py keeps them equal.
 APP_ID = "io.github.bigbatmanorg.stt"
 APP_NAME = "STT"
 VERSION = "0.2.0"

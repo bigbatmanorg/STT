@@ -77,18 +77,20 @@ def test_install_writes_entries_and_unit(tmp_path):
     argv = ["/opt/my env/bin/python", "-m", "stt"]
     report = install.install(enable=False, env=env, argv=argv, refresh=False)
     loc = install.locations(env)
-    assert len(report) == 3
+    assert len(report) == 4
+    assert loc["icon"].read_bytes().startswith(b"\x89PNG")
     entry = loc["entry"].read_text()
     toggle = loc["toggle"].read_text()
     unit = loc["unit"].read_text()
     assert 'Exec="/opt/my env/bin/python" -m stt\n' in entry
+    assert f"Icon={loc['icon'].stem}\n" in entry
     assert 'Exec="/opt/my env/bin/python" -m stt toggle\n' in toggle
     assert "Name=STT: Start/stop dictation" in toggle
     assert 'ExecStart="/opt/my env/bin/python" -m stt\n' in unit
     assert "WantedBy=graphical-session.target" in unit
     assert loc["unit"].parent == tmp_path / "cfg/systemd/user"
     removed = install.uninstall(env=env, disable=False)
-    assert len(removed) == 3
+    assert len(removed) == 4
     assert not any(p.exists() for p in loc.values())
 
 

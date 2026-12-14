@@ -1,7 +1,4 @@
-"""Status window logic with fake window and components (the real window: GUI check)."""
-
-import contextlib
-import sys
+"""Status window: helpers, and the real Tk window kept unmapped (never on the desktop)."""
 
 import pytest
 
@@ -13,31 +10,12 @@ from stt.overlay import (
     TRANSCRIBING,
     Overlay,
     bar_height,
-    bar_style,
     display_scale,
-    dot_style,
     format_elapsed,
-    overlay_supported,
+    parse_monitors,
     smooth,
-    ui_env,
-    vh,
+    tail,
 )
-
-
-def test_ui_env_uses_xwayland_only_on_wayland_with_a_display():
-    wl = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":1"}
-    assert ui_env(wl) == {**wl, "GDK_BACKEND": "x11"}
-    assert ui_env({"WAYLAND_DISPLAY": "wayland-0"}) is None  # no XWayland
-    assert ui_env({"DISPLAY": ":0"}) is None  # X11 session already
-    assert ui_env({**wl, "GDK_BACKEND": "wayland"}) is None  # the user's choice wins
-    assert ui_env({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":1"})["GDK_BACKEND"] == "x11"
-
-
-def test_overlay_supported():
-    assert overlay_supported({"DISPLAY": ":0"})
-    assert overlay_supported({"WAYLAND_DISPLAY": "w", "DISPLAY": ":1", "GDK_BACKEND": "x11"})
-    assert not overlay_supported({"WAYLAND_DISPLAY": "w"})
-    assert not overlay_supported({"DISPLAY": ":1", "GDK_BACKEND": "wayland"})
 
 
 def test_meter_helpers():
@@ -47,154 +25,7 @@ def test_meter_helpers():
     assert format_elapsed(0) == "0:00" and format_elapsed(65.9) == "1:05" and format_elapsed(-3) == "0:00"
 
 
-class Comp:
-    def __init__(self):
-        self.props = {}
-
-    def update(self, **props):
-        self.props.update(props)
-
-
-class FakeWindow:
-    def __init__(self, calls):
-        self.calls = calls
-
-    def show(self):
-        self.calls.append("show")
-
-    def hide(self):
-        self.calls.append("hide")
-
-
-class FakeApp:
-    def __init__(self):
-        self.pages = {}
-
-    def page(self, route):
-        return lambda fn: self.pages.setdefault(route, fn)
-
-    def batch(self):
-        return contextlib.nullcontext()
-
-
-def make(levels=None):
-    calls = []
-    now = [10.0]
-    ov = Overlay(FakeApp(), levels or (lambda n: [0.0] * n), clock=lambda: now[0])
-    ov._window = FakeWindow(calls)
-    ov.dot, ov.label, ov.meter, ov.loader, ov.timer = (Comp() for _ in range(5))
-    ov.bars = [Comp() for _ in range(BARS)]
-    ov._shown_heights = [BAR_MIN] * BARS
-    return ov, calls, now
-
-
-def test_registers_its_page():
-    ov, _, _ = make()
-    assert "/overlay" in ov.app.pages
-
-
-def test_shows_once_and_switches_phases():
-    ov, calls, _ = make()
-    ov.show(STARTING)
-    assert ov.label.props["text"] == "Starting…" and ov.meter.props["visible"] is True
-    ov.show(LISTENING)
-    assert ov.label.props["text"] == "Recording" and ov.dot.props["styles"] == dot_style("red.6")
-    ov.show(TRANSCRIBING)
-    assert ov.meter.props["visible"] is False and ov.loader.props["visible"] is True
-    assert calls == ["show"]  # one show for the whole dictation
-    ov.hide()
-    ov.hide()
-    assert calls == ["show", "hide"]
-
-
-def test_disabled_without_a_window_or_before_the_page_loaded():
-    ov, calls, _ = make()
-    ov._window = None
-    ov.show(LISTENING)
-    ov.hide()
-    assert calls == []
-    ov, calls, _ = make()
-    ov.label = None  # page not built yet
-    ov.show(LISTENING)
-    assert calls == []
-
-
-def test_tick_draws_levels_and_timer_only_while_recording():
-    ov, _, now = make(levels=lambda n: [1.0] * n)
-    ov.show(LISTENING)
-    now[0] += 3.2
-    ov._tick()
-    assert all(b.props["styles"] == bar_style(bar_height(0.7)) for b in ov.bars)
-    assert ov.timer.props["text"] == "0:03"
-    ov.show(TRANSCRIBING)
-    now[0] += 60
-    ov._tick()
-    assert ov.timer.props["text"] == "0:03"
-
-
-def test_a_new_dictation_resets_meter_and_timer():
-    ov, _, now = make(levels=lambda n: [1.0] * n)
-    ov.show(LISTENING)
-    now[0] += 5
-    ov._tick()
-    ov.hide()
-    ov.show(STARTING)
-    assert ov.timer.props["text"] == "0:00"
-    assert all(b.props["styles"] == bar_style(BAR_MIN) for b in ov.bars)
-
-
-def test_window_errors_are_logged_not_raised():
-    ov, _, _ = make()
-
-    class Broken:
-        def show(self):
-            raise RuntimeError("runtime gone")
-
-        def hide(self):
-            raise RuntimeError("runtime gone")
-
-    ov._window = Broken()
-    ov.show(LISTENING)
-    ov.hide()
-
-
-class Ran:
-    def __init__(self, stdout="", error=None):
-        self.stdout, self.error, self.calls = stdout, error, []
-
-    def __call__(self, argv, **kw):
-        self.calls.append((argv, kw))
-        if self.error:
-            raise self.error
-        return self
-
-
-X = {"DISPLAY": ":1", "PATH": "/usr/bin:/bin"}
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="xrdb (X11)")
-def test_display_scale_from_xft_dpi():
-    assert display_scale(X, run=Ran("Xft.antialias:\t1\nXft.dpi:\t144\n")) == 1.5
-    assert display_scale(X, run=Ran("Xft.dpi:\t96\n")) == 1.0
-    assert display_scale(X, run=Ran("Xft.dpi:\t48\n")) == 1.0  # never shrink
-    assert display_scale(X, run=Ran("Xft.dpi:\t9999\n")) == 4.0
-
-
-def test_display_scale_unknown_is_one():
-    assert display_scale(X, run=Ran("")) == 1.0
-    assert display_scale(X, run=Ran("Xft.dpi:\tlots\n")) == 1.0
-    assert display_scale(X, run=Ran(error=OSError("gone"))) == 1.0
-    assert display_scale({"PATH": "/usr/bin:/bin"}, run=Ran("Xft.dpi: 144")) == 1.0  # no X display
-
-
-def test_sizes_are_relative_to_the_window_height():
-    assert vh(56) == "100.00vh" and vh(14) == "25.00vh"
-    assert bar_style(26)["height"] == vh(26) and "px" not in str(bar_style(3)) + str(dot_style("red.6"))
-
-
 def test_tail_keeps_the_newest_words():
-    from stt.overlay import tail
-
     assert tail("  hello   world ") == "hello world"
     long = " ".join(f"word{i}" for i in range(200))
     shown = tail(long, 50)
@@ -202,69 +33,114 @@ def test_tail_keeps_the_newest_words():
     assert tail("x" * 80, 50) == "…" + "x" * 50  # no space to cut at: cut anywhere
 
 
-def live(levels=None):
-    ov, calls, now = make(levels)
-    ov.live, ov.height = True, 100
-    ov.words = Comp()
-    return ov, calls, now
+class Ran:
+    def __init__(self, stdout="", error=None):
+        self.stdout, self.error = stdout, error
+
+    def __call__(self, *args, **kwargs):
+        if self.error:
+            raise self.error
+        return self
 
 
-def test_live_text_replaces_the_meter_and_resets_per_dictation():
-    ov, _, _ = live()
-    ov.set_text("ignored while hidden")
-    assert ov.words.props == {}
-    ov.show(STARTING)
-    assert ov.words.props["text"] == "Speak now…" and ov.meter.props["visible"] is True
-    ov.show(LISTENING)
-    ov.set_text(" Testing one")
-    assert ov.words.props == {"text": "Testing one", "c": "gray.0"}
-    assert ov.meter.props["visible"] is False
-    ov.set_text("")  # never blanks the words
-    assert ov.words.props["text"] == "Testing one"
-    ov.show(TRANSCRIBING)
-    ov.set_text("Testing one, two.")  # the final words still arrive while transcribing
-    assert ov.words.props["text"] == "Testing one, two."
-    ov.hide()
-    ov.show(STARTING)
-    assert ov.words.props["text"] == "Speak now…" and ov.meter.props["visible"] is True
+X = {"DISPLAY": ":0", "PATH": "/usr/bin:/bin"}
 
 
-def test_compact_layout_ignores_text():
-    ov, _, _ = make()
-    ov.show(LISTENING)
-    ov.set_text("hello")
-    assert ov.meter.props["visible"] is True
+def test_display_scale_from_xft_dpi():
+    pytest.importorskip("shutil").which("xrdb") or pytest.skip("xrdb is not installed")
+    assert display_scale(X, run=Ran("Xft.antialias:\t1\nXft.dpi:\t144\n")) == 1.5
+    assert display_scale(X, run=Ran("Xft.dpi:\t96\n")) == 1.0
+    assert display_scale(X, run=Ran("Xft.dpi:\t48\n")) == 1.0  # never shrink
+    assert display_scale(X, run=Ran("Xft.dpi:\t9999\n")) == 4.0
+    assert display_scale(X, run=Ran("")) == 1.0
+    assert display_scale(X, run=Ran("Xft.dpi:\tlots\n")) == 1.0
+    assert display_scale(X, run=Ran(error=OSError("gone"))) == 1.0
+    assert display_scale({"PATH": "/usr/bin:/bin"}, run=Ran("Xft.dpi: 144")) == 1.0  # no X display
 
 
-class Handle:
-    def __init__(self, log):
-        self.log = log
-
-    def close(self):
-        self.log.append("close")
-        return type("P", (), {"result": lambda self, timeout: None})()
-
-
-def test_reopen_replaces_the_window_only_when_the_layout_changes():
-    ov, _, _ = make()
-    opened = []
-
-    def fake_open(scale, live):
-        opened.append((scale, live))
-        ov.live, ov._window = live, FakeWindow([])
-
-    ov._open = fake_open
-    closed = []
-    ov._handle, ov.scale, ov._thread = Handle(closed), 1.5, object()
-    ov.reopen(live=False)
-    assert opened == [] and closed == []
-    ov.reopen(live=True)
-    assert closed == ["close"] and opened == [(1.5, True)]
-    ov.show(STARTING)  # (fake page still attached) shown: no reopen while visible
-    ov.reopen(live=False)
-    assert opened == [(1.5, True)]
+def test_primary_monitor_is_found_in_xrandr_output():
+    two = "Monitors: 2\n 0: +eDP-1 1920/344x1080/194+0+0  eDP-1\n 1: +*DP-2 3840/941x2160/529+1920+0  DP-2\n"
+    assert parse_monitors(two) == (1920, 0, 3840, 2160)
+    assert parse_monitors(" 0: +Virtual-0 1536/-1x1152/-1+0+0  Virtual-0\n") is None  # sizes unknown
+    assert parse_monitors(" 0: +HDMI-1 1280/300x720/200+0+0  HDMI-1\n") == (0, 0, 1280, 720)
+    assert parse_monitors("Monitors: 0\n") is None
 
 
-def test_live_sizes_use_the_live_window_height():
-    assert vh(100, 100) == "100.00vh" and vh(14, 100) == "14.00vh"
-    assert bar_style(26, 100)["height"] == "26.00vh"
+@pytest.fixture
+def overlay(tk_root):
+    now, level = [100.0], [1.0]
+    made = Overlay(
+        tk_root,
+        levels=lambda n: level * n,
+        scale=1.5,
+        clock=lambda: now[0],
+        monitor=lambda: (1920, 0, 3840, 2160),
+    )
+    made.level = level
+    shown = []
+    made.win.deiconify = lambda: shown.append("show")  # keep it off the desktop
+    made.win.lift = lambda: None
+    made.win.withdraw = lambda: shown.append("hide")
+    made.shown, made.now = shown, now
+    yield made
+    made.hide()
+
+
+def text_of(overlay, tag):
+    return overlay.canvas.itemcget(tag, "text")
+
+
+def test_shows_once_at_the_bottom_centre_of_the_primary_monitor(overlay):
+    overlay.show(STARTING)
+    overlay.show(LISTENING)
+    overlay.show(LISTENING)
+    assert overlay.shown == ["show"] and text_of(overlay, "label") == "Recording"
+    width, height, x, y = overlay.place
+    assert (width, height) == (450, 84)  # 300x56 at 150 %
+    assert x == 1920 + (3840 - 450) // 2 and 2160 * 0.8 < y < 2160 - 84
+    overlay.show(TRANSCRIBING)
+    assert text_of(overlay, "label") == "Transcribing"
+    assert overlay.canvas.itemcget("meter", "state") == "hidden"
+    overlay.hide()
+    overlay.hide()
+    assert overlay.shown == ["show", "hide"]
+
+
+def test_tick_draws_levels_and_time_and_a_new_dictation_resets_them(overlay):
+    overlay.show(LISTENING)
+    overlay.now[0] += 65
+    for _ in range(30):
+        overlay._tick()
+    assert text_of(overlay, "timer") == "1:05"
+    x0, y0, x1, y1 = overlay.canvas.coords(f"bar{BARS - 1}")
+    assert y1 - y0 == pytest.approx(BAR_MAX * 1.5, abs=1)
+    overlay.hide()
+    overlay.level[0] = 0.0
+    overlay.show(STARTING)
+    assert text_of(overlay, "timer") == "0:00"
+    x0, y0, x1, y1 = overlay.canvas.coords("bar0")
+    assert y1 - y0 == pytest.approx(BAR_MIN * 1.5, abs=1)
+
+
+def test_live_layout_shows_words_instead_of_the_meter(overlay):
+    overlay.show(LISTENING, live=True)
+    assert overlay.place[:2] == (660, 150)
+    assert text_of(overlay, "words") == "Speak now…"
+    overlay.set_text("")
+    overlay.set_text("hello world")
+    assert text_of(overlay, "words") == "hello world"
+    assert overlay.canvas.itemcget("meter", "state") == "hidden"
+    overlay.show(TRANSCRIBING, live=True)
+    assert text_of(overlay, "words") == "hello world"  # stays while the rest is recognized
+    overlay.hide()
+    overlay.show(LISTENING, live=True)
+    assert text_of(overlay, "words") == "Speak now…"
+
+
+def test_compact_layout_ignores_text(overlay):
+    overlay.show(LISTENING)
+    overlay.set_text("hello")
+    assert overlay.text == "" and overlay.canvas.itemcget("meter", "state") == "normal"
+    overlay.hide()
+    overlay.set_text("late words")  # hidden: ignored
+    assert overlay.text == ""

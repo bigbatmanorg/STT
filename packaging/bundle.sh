@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Build the Linux bundle: a folder with its own Python, every dependency and the window
-# runtime, packed as dist/stt-linux-x86_64.tar.gz (+ SHA256SUMS). Extract anywhere and run
+# Build the Linux bundle: a folder with its own Python (with Tk) and every dependency,
+# packed as dist/stt-linux-x86_64.tar.gz (+ SHA256SUMS). Extract anywhere and run
 # ./stt install. Nothing in it needs the system's Python.
 #
 #   packaging/bundle.sh
 #
-# Why not `neutralino build --mode managed`: its installer builds a venv from the target
-# machine's CPython 3.14, which Debian 13 and Ubuntu 24.04 do not have. Here the Python is
-# uv's standalone CPython (python-build-standalone, relocatable).
-# Needs uv and network on first run (Python, locked wheels, the runtime).
+# The Python is uv's standalone CPython (python-build-standalone, relocatable): Debian 13
+# and Ubuntu 24.04 have no CPython 3.14 of their own.
+# Needs uv and network on first run (Python, locked wheels).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PYVER=3.14.10
@@ -48,18 +47,11 @@ rm -f "$B"/python/lib/python3.14/site-packages/stt-"$VERSION".dist-info/direct_u
 # The same holds for the standard library (written while the shared Python ran here).
 find "$B/python/lib" -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# 3. The pinned window runtime (installed and hash-checked by neutralino-python).
-RT=$("$PY" -I -B -c "from neutralino import runtime; print(runtime.install().path)")
-mkdir -p "$B/runtime"
-cp "$RT" "$B/runtime/"
-cp "$(dirname "$RT")/LICENSE.neutralinojs" "$B/runtime/"
-
-# 4. Launcher, licence, short readme.
+# 3. Launcher, licence, short readme.
 cat > "$B/stt" <<'EOF'
 #!/bin/sh
-# STT launcher: this folder's Python and window runtime. `stt install` registers this file.
+# STT launcher: this folder's Python. `stt install` registers this file.
 here=$(dirname "$(readlink -f "$0")")
-export NEUTRALINO_RUNTIME="$here/runtime/neutralino-linux_x64"
 export STT_LAUNCHER="$here/stt"
 exec "$here/python/bin/python3.14" -I -m stt "$@"
 EOF
@@ -72,13 +64,13 @@ STT $VERSION for Linux x86_64 (glibc 2.39 or newer). https://github.com/bigbatma
   ./stt uninstall    remove them (then delete this folder)
 
 Keep this folder where it is after "install": the service runs from it.
-Needs: libportaudio2, libwebkit2gtk-4.1-0, libayatana-appindicator3-1; Wayland: wl-clipboard;
-X11: xclip and xdotool.
-Bundled: CPython (PSF licence), Neutralinojs runtime (MIT, runtime/LICENSE.neutralinojs),
+Needs: pactl and parec (pulseaudio-utils), xrdb and xrandr (x11-xserver-utils);
+Wayland: XWayland and wl-clipboard; X11: xclip and xdotool.
+Bundled: CPython with Tcl/Tk (PSF and Tcl/Tk licences),
 the Python packages in python/lib/python3.14/site-packages (each with its licence).
 EOF
 
-# 5. Self-contained check, then pack: no link may leave the folder, and the Python must be
+# 4. Self-contained check, then pack: no link may leave the folder, and the Python must be
 # the folder's own (not a venv of a Python elsewhere).
 bad=$(find "$B" -type l | while read -r l; do
   case $(readlink -f "$l") in "$B"/*) ;; *) echo "$l -> $(readlink "$l")" ;; esac
@@ -88,7 +80,7 @@ done)
 # -B: write no bytecode now (it would record this build folder's path).
 "$PY" -I -B -c "import sys; p = sys.argv[1]; assert sys.prefix == sys.base_prefix and sys.prefix.startswith(p), sys.prefix" "$B"
 "$PY" -I -B -m stt --version
-"$PY" -I -B -c "import sherpa_onnx, numpy, sounddevice, stt.app"
+"$PY" -I -B -c "import sherpa_onnx, numpy, tkinter, stt.app"
 leaks=$(grep -rlaF -e "$B" -e "$HOME/" "$B" || true)
 [ -z "$leaks" ] || { echo "files recording this machine's paths:" >&2; echo "$leaks" >&2; exit 1; }
 tar -C "$WORK" --owner=0 --group=0 --numeric-owner -czf "$OUT/stt-linux-x86_64.tar.gz" "$NAME"

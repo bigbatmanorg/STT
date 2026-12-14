@@ -215,7 +215,12 @@ class Controller:
             text = session.finish() if session is not None else self.transcribe(cfg, wav)
             self._live = False
             if not text:
-                message = "No speech was recognized."
+                # Say who answered: an empty answer from a server is often the server's fault.
+                message = (
+                    "The local model recognized no speech."
+                    if cfg.source == "local"
+                    else "The server received the recording but returned no text."
+                )
                 self.notify(message)
                 return
             with self._lock:

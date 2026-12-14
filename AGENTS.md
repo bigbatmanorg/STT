@@ -1,93 +1,74 @@
 # STT — agent instructions
 
-Desktop app built with [neutralino-python](https://pypi.org/project/neutralino-python/):
-a Python UI (`neutralino.ui`) on the stock Neutralinojs runtime. No Node.js.
+Desktop app in plain Python: Tk/ttk windows, everything else on threads. No browser
+engine, no Node.js. (Until 2026-12-14 the windows were Neutralino/WebKit.)
 
 ## Layout
 
-- `stt/app.py` — service (tray, settings window), CLI `main()`. All app code lives in `stt/`.
+- `stt/app.py` — service: wires everything, Tk main loop, CLI `main()`. Other threads reach
+  the windows only through `Service.ui(fn)`.
+- `stt/settings.py` (settings window), `stt/overlay.py` (status window: level meter, live
+  words), `stt/theme.py` (ttk style, light/dark), `stt/tray.py` (tray icon as
+  StatusNotifierItem + DBusMenu, notifications, the desktop's dark setting; Linux).
+- `stt/icon.py` — the microphone icon, drawn in code: tray (colour = state), windows, menu entry.
 - `stt/controller.py` — idle → recording → transcribing state machine (no UI, no I/O).
-- `stt/overlay.py` — status window (recording / transcribing): level meter, live words.
+- `stt/mics.py` — microphone list and capture backends (`parec` with PipeWire/PulseAudio,
+  else PortAudio); `stt/recorder.py` — recording into memory, levels.
 - `stt/engines.py` — the four modes (remote/local × normal/real-time), model download job.
   `stt/realtime.py` (WebSocket client, shared `LiveSession`), `stt/local.py` (sherpa-onnx),
   `stt/models.py` + `stt/model_manifest.json` (pinned model package: download, verify, install).
 - `packaging/sherpa-onnx/` — recipe of our patched sherpa-onnx wheel (see its README).
-- `stt/recorder.py` (sounddevice), `stt/transcribe.py` (urllib), `stt/config.py`,
+- `stt/transcribe.py` (urllib), `stt/config.py`, `stt/paths.py` (per-user folders),
   `stt/ipc.py` (command socket, instance lock), `stt/desktop.py` + `stt/portal.py`
-  (clipboard, paste), `stt/install.py` (desktop entries, systemd user unit).
+  (clipboard, paste), `stt/shortcut.py`, `stt/install.py` (desktop entries, systemd user unit).
 - `specs/SPEC.md` — specification and roadmap. `reports/PROGRESS.md` — status.
-- `app.py` — 2-line entry shim that calls `stt.app.main()`. Neutralino's `run`/`build`
-  need an entry *script* and ship only modules next to it, so keep it and keep the
-  flat layout (no `src/`).
-- `app.toml` — neutralino app metadata (id, name, version, entry, package).
-  Unknown keys are errors.
-- `pyproject.toml` — uv project; console script `stt = "stt.app:main"`.
+- `pyproject.toml` — uv project; console script `stt = "stt.app:main"`. Flat layout (no `src/`).
 
 ## Commands
 
 ```bash
 uv sync                                   # install / update the venv
 uv run stt                                # run the app
-uv run neutralino run --watch             # run with restart on change
-uv run neutralino doctor                  # check runtime and environment
-uv run neutralino build                   # portable build in dist/stt
-packaging/requirements.sh --wheelhouse .work/wheelhouse   # requirements.txt + all wheels
-uv run neutralino build --mode managed --wheelhouse .work/wheelhouse   # installer
-uv run pytest                             # tests (needs dbus-daemon for test_portal.py)
+uv run pytest                             # tests (need dbus-daemon for test_portal.py, test_tray.py)
 packaging/bundle.sh                       # release bundle: dist/stt-linux-x86_64.tar.gz + SHA256SUMS
-powershell -File packaging\bundle_windows.ps1   # Windows: dist\stt-windows-x86_64.zip, line added to
-                                          # SHA256SUMS (bundle.sh rewrites that file: build Linux first)
+powershell -File packaging\bundle_windows.ps1   # Windows (not verified since the move to Tk)
 STT_TEST_MODEL_ROOT=<models dir> STT_TEST_CLIP=<speech.wav> uv run pytest tests/test_local.py  # real model
-uv run ruff format stt tests app.py && uv run ruff check stt tests app.py
+uv run ruff format stt tests && uv run ruff check stt tests
 ```
-
-After changing dependencies, run `packaging/requirements.sh` (managed builds need exact pins
-with hashes, no markers or URLs; sherpa-onnx is not on PyPI, hence the wheelhouse).
-
-## Skills
-
-Neutralino ships agent skills. They are exported to `.agents/skills/` (one copy);
-`.claude/skills` is a symlink to it. Read the matching `SKILL.md` before you work in
-that area:
-
-| Skill | Use for |
-| --- | --- |
-| `neutralino-python` | Start here: modes, CLI, architecture |
-| `neutralino-ui` | Python-defined windows: components, state, forms, themes, profiles |
-| `neutralino-app-patterns` | Tables, CRUD, dashboards, background jobs, settings |
-| `neutralino-native` | Files, windows, dialogs, clipboard; allow lists and profiles |
-| `neutralino-rpc` | `app.expose`, progress, cancellation, streams, extensions |
-| `neutralino-frontend` | HTML/JS or React/Vue/Svelte frontends, custom components |
-| `neutralino-packaging` | `app.toml`, portable and managed builds, install/uninstall |
-| `neutralino-updates` | Self-updates and release assets |
-
-After upgrading `neutralino-python`, refresh the skills:
-
-```bash
-uv run neutralino skills export .agents/skills --force \
-  --skill neutralino-python --skill neutralino-ui --skill neutralino-app-patterns \
-  --skill neutralino-native --skill neutralino-rpc --skill neutralino-frontend \
-  --skill neutralino-packaging --skill neutralino-updates
-```
-
-Check `uv run neutralino skills list` for new skills. `neutralino-maintenance` is left
-out on purpose: it is for maintaining the toolkit itself.
 
 ## Rules for this project
 
-- ID, name and version are in `stt/__init__.py`, `app.toml` and (version) `pyproject.toml`:
-  change them together (`tests/test_metadata.py` checks).
-- `requires-python` (`>=3.14,<3.15`: our sherpa-onnx wheel is cp314) matches `[package].python`
-  in `app.toml`; change both together.
-- The UI uses `profile="custom"`: `restricted` plus exactly `os.setTray`,
-  `os.showNotification`, `window.show`, `window.hide`, `window.focus` (`ROUTES` in
-  `stt/app.py`). Any further widening is a security decision for the user.
-- GUI checks on a private Xvfb display: unset `WAYLAND_DISPLAY` and set
-  `GDK_BACKEND=x11`, or the window opens on the user's desktop.
-- `AGENTS.md` and `CLAUDE.md` are excluded from builds in `app.toml`. `.agents/` and
-  `.claude/` are hidden folders, which builds skip anyway.
+- Version is in `stt/__init__.py` and `pyproject.toml`: change them together
+  (`tests/test_metadata.py` checks).
+- `requires-python` is `>=3.14,<3.15`: our sherpa-onnx wheel is cp314.
+- Tk is not thread-safe: touch widgets only on the main thread; from any other thread use
+  `Service.ui(fn)`.
+- Sizes and fonts in the windows are pixels × `display_scale` (Xft.dpi / 96); never rely
+  on Tk's own idea of the DPI.
+- Tests must never show a window on the user's desktop: use the `tk_root` fixture
+  (withdrawn root) and keep windows unmapped.
+- GUI checks of the running app: a private headless KWin
+  (`kwin_wayland --virtual --xwayland --exit-with-session <script>`), with its own
+  `XDG_RUNTIME_DIR` / `XDG_CONFIG_HOME` so the running service is not reached, and
+  `dbus-run-session` so the real tray and shortcut are not touched. Screenshot one window
+  with `import -window <id>` (the root window is empty on XWayland).
 
 ## Decisions
+
+- 2026-12-14: Windows rewritten from Neutralino/WebKit to Tk/ttk on branch `tk` (user
+  decision: simpler, was laggy and hung; all four modes and the tray stay; Linux first).
+  Own ttk style on "clam" (no theme dependency; scales with the display). Tray is our own
+  StatusNotifierItem + DBusMenu on dbus-fast (Tk has none; no GTK needed).
+- 2026-12-14: Audio through `parec` when PipeWire/PulseAudio runs. Measured on the user's
+  machine: PortAudio listed only ALSA cards and its "default" was the first card (no
+  pipewire-alsa plugin), so the desktop's microphone choice was ignored and Bluetooth was
+  invisible. `parec --device=<unknown>` silently records from the default, so the source
+  is checked against the list first.
+- 2026-12-14: The status window is an override-redirect X window: KWin never focuses it
+  (checked on a headless KWin), so the earlier "hide before paste" rule is not needed.
+- 2026-12-14: Entries below about Neutralino (profile `custom`, `os.setTray`, runtime
+  download, `app.toml`, managed builds, `display_scale` for WebKit) describe releases up
+  to 0.2.0 and no longer apply on this branch.
 
 - 2026-12-05: Milestone 2 (Windows) on branch `windows` until finished (user decision).
   Windows sherpa-onnx wheel: `packaging/sherpa-onnx/build_wheel.ps1`, release

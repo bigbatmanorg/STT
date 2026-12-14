@@ -6,9 +6,8 @@ import logging
 import os
 from collections.abc import Mapping
 
-from neutralino import ui
-
 from . import APP_ID, LEGACY_APP_IDS
+from .paths import AppPaths
 
 log = logging.getLogger("stt")
 KINDS = ("config", "data", "cache", "state")
@@ -21,10 +20,10 @@ def migrate_dirs(env: Mapping[str, str] | None = None) -> list[str]:
     moved (another file system, permissions) is left in place and reported; STT then
     starts with fresh settings in the new folder.
     """
-    new = ui.AppPaths(APP_ID, env=env)
+    new = AppPaths(APP_ID, env=env)
     report = []
     for old_id in LEGACY_APP_IDS:
-        old = ui.AppPaths(old_id, env=env)
+        old = AppPaths(old_id, env=env)
         for kind in KINDS:
             src, dst = old.location(kind), new.location(kind)
             if not src.is_dir() or dst.exists():
